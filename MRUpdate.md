@@ -7,7 +7,10 @@ instead of in orbit around Jupiter.
 **Audience:** the developer doing the work. Everything below references real files, real current
 values, and the specific places in this codebase that will break.
 
-**Status:** not started. Nothing in this document has been applied to the repo yet.
+**Status:** applied on branch `mr-passthrough` (commit "Convert background to mixed reality").
+Decisions A/B/C all took the recommended option: Unity 6 (6000.5.4f1), Route A, both scenes MR.
+Everything through §9 is in the repo. Outstanding: the three Editor-only steps in §14, and all
+of §10 — **none of this has been run on a headset yet.**
 
 ---
 
@@ -199,9 +202,16 @@ meaningless because the clear flag is Skybox.
 
 ### 5.2 The URP asset — `Assets/Settings/URP-HighFidelity.asset`
 
-This is the **active** pipeline asset. `ProjectSettings/QualitySettings.asset` has
-`m_CurrentQuality: 2` → the "High Fidelity" level → `URP-HighFidelity.asset` (GUID
-`7b7fd9122c28c4d15b667c7040e3b3fd`), which is also the default in `GraphicsSettings.asset`.
+> **Correction (verified while applying this).** `URP-HighFidelity.asset` is the asset the
+> *Editor* uses — `m_CurrentQuality: 2` is the editor's current level. It is **not** what ships
+> to Quest. `QualitySettings.asset` also has `m_PerPlatformDefaultQuality: Android: 1`, which
+> selects the **Balanced** level → `URP-Balanced.asset` (GUID `e1260c1148f6143b28bae5ace5e9c5d1`).
+> `m_SupportsHDR` was `1` there too, so the alpha fix had to land on Balanced. As applied,
+> HDR is now off on **all three** quality levels, so passthrough works whichever one is active.
+
+`ProjectSettings/QualitySettings.asset` has `m_CurrentQuality: 2` → the "High Fidelity" level →
+`URP-HighFidelity.asset` (GUID `7b7fd9122c28c4d15b667c7040e3b3fd`), which is also the default in
+`GraphicsSettings.asset`.
 
 | Property | Current | Change to | Why |
 | --- | --- | --- | --- |
@@ -621,9 +631,15 @@ Things that will break silently. None of these produce a compile error.
    `OpeningScene` at index 0, then `SecondScene`. `GameController` hard-codes
    `SceneManager.LoadScene("SecondScene")`.
 
-8. **`CameraController.cs` and `AxisControl.cs` are dead code** — superseded by
-   `CameraController2.cs` and `GraphAxisControl.cs` respectively. Do not waste time updating them.
-   Consider deleting them as part of this work.
+8. **`AxisControl.cs` is dead code** — superseded by `GraphAxisControl.cs`, referenced by nothing.
+   Deleted as part of this work.
+
+   > **Correction (verified while applying this).** `CameraController.cs` is **not** dead code.
+   > `OpeningScene`'s `XRRig` carries it (script GUID `b8da86dc87e79a8438af6715185c8e6b`);
+   > only `SecondScene` uses `CameraController2`. Deleting it silently breaks lobby locomotion —
+   > the reference is by GUID, so there is no compile error. It has been kept. Note this also
+   > means the lobby rig does **not** get the §6.2 one-shot-recenter fix; that is fine, because
+   > `CameraController` has no seating code to fight the user with.
 
 ---
 
@@ -655,3 +671,49 @@ A) on its own commit precisely so it can be kept or dropped independently of the
 
 Milestones 4 and 5 are the two points where you should stop and put the headset on a real user
 before continuing. Everything after milestone 5 is polish; everything before it is plumbing.
+
+---
+
+## 14. What is left — steps that need the Unity Editor
+
+Everything above that lives in a file has been applied. These three cannot be done by editing
+files, because they depend on assets the Meta XR SDK creates on demand or on prefab
+bookkeeping Unity has to do itself.
+
+1. **Open the project once so UPM resolves `com.meta.xr.sdk.core`.**
+   `Packages/manifest.json` now declares the Meta scoped registry
+   (`https://npm.developer.oculus.com`, scope `com.meta`) and pins `205.0.0`, which requires
+   Unity 6000.0.66f2+ and pulls in `com.unity.xr.hands` as a dependency. Until this resolves,
+   `PassthroughController.cs` and `Assets/Editor/MRPassthroughSetup.cs` will not compile —
+   they reference `OVRManager`, `OVRPassthroughLayer` and `OVRProjectConfig`.
+
+2. **`Math Classroom > MR > Configure Meta Passthrough Project Config`.**
+   Runs automatically the first time the Editor loads, and is re-runnable from the menu. Writes
+   the `OVRProjectConfig` asset: passthrough `Required`, contextual-passthrough splash, Quest
+   2/Pro/3/3S targets. Skipping it means `Meta > Tools > Android Manifest Tool` would regenerate
+   `Assets/Plugins/Android/AndroidManifest.xml` **without** the passthrough feature tag, silently
+   undoing §4.4.
+
+3. **`Math Classroom > MR > Add Passthrough Key To Menus`.**
+   Clones an existing key in `Menu1.prefab` and `Menu2.prefab`, renames it `Passthrough`, and
+   appends it as the **last** child so no hardcoded child index shifts (§11.2). The handler in
+   `MenuControl` is already in place. **Placement is a guess** — the command puts the key one
+   row below the lowest sibling and logs where it landed; check it in the Editor and drag it
+   where it belongs. This is the one step whose result nobody has looked at.
+
+Also commit the `.meta` files Unity generates on first open for `Assets/Editor/`,
+`Assets/Plugins/Android/`, and `AndroidManifest.xml`.
+
+### Known gaps, deliberately not changed
+
+- **Joystick locomotion still flies.** `CameraController2` translates along `RightHand.forward`,
+  which has a Y component, so the rig can leave `y = 0` and the virtual floor drifts away from
+  the real one. `RecenterToSeat` (right joystick button) puts it back. Constraining locomotion to
+  the horizontal plane would be a behaviour change beyond what §6 asks for — decide it on device.
+- **Snap-turn rotates about the rig origin, not the head.** Standard MR practice is to rotate
+  about the head. Same reasoning: out of scope here, best judged in the headset.
+- **§9's floor reference** (a faint grid or shadow disc at `y = 0` under the graph) is not done.
+- **The Oculus XR Plugin is deprecated.** Meta XR Core SDK v205 still ships full
+  `USING_XR_SDK_OCULUS` support and `Unity.XR.Oculus` references, so Route A works today, but
+  Meta now points new work at `com.unity.xr.openxr` + Unity OpenXR: Meta. Worth planning a
+  migration; it is not urgent and should not be mixed into this change.
