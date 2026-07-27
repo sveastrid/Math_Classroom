@@ -543,6 +543,25 @@ Content that reads well against a black starfield often disappears against a bei
       direction nothing else in view is lit from. Switching the drawing materials to **URP/Unlit
       with emissive colour** makes lines read as bright, self-luminous holograms and sidesteps the
       mismatch entirely. This is the single highest-impact visual change.
+
+  > **Tried on device and reverted — do not re-apply.** Unlit was the wrong call for this app.
+  > `PipeRenderer` tubes are 12-sided cylinders whose 3D form is legible *only* through specular
+  > shading; unlit flattens every stroke to a coloured silhouette and the contours disappear.
+  > That costs more than the lighting mismatch it fixes — this is a maths tool, and reading the
+  > shape of a curve in space is the whole point. All twelve materials are back on URP/Lit at
+  > their original `_Smoothness` (0.65 for the colour palette, 0.5 for the tube defaults).
+  >
+  > Note the palette is **eight** materials, not seven: `red, orange, yellow, green, blue,
+  > purple, white, ClearWhite` (the array on `LineControl`/`NetLineControl`, blue at index 4 is
+  > the default). The list in the paragraph above omits `ClearWhite`, so following it literally
+  > converts seven of eight and leaves index 7 mismatched.
+  >
+  > Two side effects of the passthrough work that do slightly reduce sheen, if you ever want it
+  > back: environment reflections used to sample `Space.mat` and now sample nothing (§5.3 clears
+  > the skybox and this doc sets `m_DefaultReflectionMode` to Custom with no cubemap) — assign a
+  > small cubemap there to restore them. And there is still only one `Directional Light`, so a
+  > tube running parallel to it catches no highlight; a second fill light from another angle
+  > would make contours read consistently in every orientation.
 - [ ] **Contrast.** Test against a white wall and a dark wall. Consider a thin dark outline or a
       slight emissive boost on `PipeRenderer` tubes.
 - [ ] **The `Directional Light`** in `SecondScene` — disable its shadows. There is no floor or wall
