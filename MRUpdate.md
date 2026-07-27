@@ -713,6 +713,14 @@ bookkeeping Unity has to do itself.
    > runtime. `Edit > Project Settings > Player > Other Settings > Active Input Handling`,
    > then restart the Editor. Leave `com.unity.inputsystem` installed — it is dormant with the
    > old backend, and nothing here uses XR Hands.
+   >
+   > Unity then prompts *"the native platform backends for the new input system are not
+   > enabled... Do you want to enable the backends?"* on **every Editor launch**. Always answer
+   > **No** — Yes puts `activeInputHandler` back and reintroduces the build failure. The warning
+   > is about the Input System package, which this project does not use: controllers arrive via
+   > `UnityEngine.XR.InputDevices` (an XR subsystem API, unaffected by this setting) and the
+   > keyboard fallback via the legacy `Input` class. There is no "don't ask again" — the
+   > suppression flag is session-scoped by design.
 
 2. **`Math Classroom > MR > Configure Meta Passthrough Project Config`.**
    Runs automatically the first time the Editor loads, and is re-runnable from the menu. Writes
