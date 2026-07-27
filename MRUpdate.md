@@ -703,6 +703,17 @@ bookkeeping Unity has to do itself.
    > project with unloadable scripts, and re-saving a scene in that state can strip the
    > components this conversion added to `XRRig`.
 
+   > **Set Active Input Handling back to "Input Manager (Old)" after the package installs.**
+   > The Meta SDK depends on `com.unity.xr.hands`, which depends on `com.unity.inputsystem`,
+   > and Unity flips `activeInputHandler` from `0` to `2` ("Both") when that package appears.
+   > The Oculus XR Plugin then refuses to build: *"Active Input Handling is set to Both, this
+   > is unsupported on Android... Cancelling..."*. It must be **Input Manager (Old)**, not the
+   > new Input System — `InputReader.cs` alone has 42 legacy `Input.*` calls and the lobby's
+   > `EventSystem` uses `StandaloneInputModule`; the new backend makes all of them throw at
+   > runtime. `Edit > Project Settings > Player > Other Settings > Active Input Handling`,
+   > then restart the Editor. Leave `com.unity.inputsystem` installed — it is dormant with the
+   > old backend, and nothing here uses XR Hands.
+
 2. **`Math Classroom > MR > Configure Meta Passthrough Project Config`.**
    Runs automatically the first time the Editor loads, and is re-runnable from the menu. Writes
    the `OVRProjectConfig` asset: passthrough `Required`, contextual-passthrough splash, Quest
