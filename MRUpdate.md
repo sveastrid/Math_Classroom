@@ -687,6 +687,22 @@ bookkeeping Unity has to do itself.
    `PassthroughController.cs` and `Assets/Editor/MRPassthroughSetup.cs` will not compile —
    they reference `OVRManager`, `OVRPassthroughLayer` and `OVRProjectConfig`.
 
+   > **Unity 6000.5 needs a patch to the SDK itself.** Meta XR Core SDK 205.0.0 does not
+   > compile on 6000.5: `SceneListenerNGO.cs` reads `ObjectChangeEventStream`'s `instanceId`,
+   > which 6000.5 made an *error*-level obsolete, and the file is missing the
+   > `UNITY_6000_5_OR_NEWER` branch that its own sibling `OVRSceneChangeListener.cs` already
+   > has. The project drops into Safe Mode on open. Fix:
+   >
+   > ```powershell
+   > powershell -File Tools/MetaSdkPatch/Apply-MetaSdkPatch.ps1
+   > ```
+   >
+   > This has to be re-run after any fresh clone or package re-resolve, because the patch
+   > lands in the gitignored `Library/PackageCache`. See `Tools/MetaSdkPatch/README.md`,
+   > including when to delete it. **If Unity offers Safe Mode, take it** — "Ignore" opens the
+   > project with unloadable scripts, and re-saving a scene in that state can strip the
+   > components this conversion added to `XRRig`.
+
 2. **`Math Classroom > MR > Configure Meta Passthrough Project Config`.**
    Runs automatically the first time the Editor loads, and is re-runnable from the menu. Writes
    the `OVRProjectConfig` asset: passthrough `Required`, contextual-passthrough splash, Quest
