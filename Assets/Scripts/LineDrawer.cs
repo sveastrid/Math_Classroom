@@ -33,6 +33,10 @@ public class LineDrawer : MonoBehaviour
     public string currentAction = "listening";
     public GameObject plane;
 
+    // Bounds for the two-handed resize, in multiples of the drawing's authored size.
+    public float MinDrawingScale = 0.05f;
+    public float MaxDrawingScale = 5f;
+
     private PipeRenderer rightDrawLine;
     private PipeRenderer leftDrawLine;
     private List<Vector3> rightLinePoints;
@@ -261,6 +265,17 @@ public class LineDrawer : MonoBehaviour
                 if (originalDistance > 0)
                 {
                     float scaleChange = (((rh.position - lh.position).magnitude) / originalDistance);
+
+                    // MR clamp: a real room has walls. Unbounded two-handed scaling either
+                    // pushes drawings out through them or shrinks them to a speck, and there
+                    // is no "reset scale" control to get back from either.
+                    float current = Middle.localScale.x;
+                    if (current > 0f)
+                    {
+                        float target = Mathf.Clamp(current * scaleChange, MinDrawingScale, MaxDrawingScale);
+                        scaleChange = target / current;
+                    }
+
                     Middle.localScale = Middle.localScale * scaleChange;
                     originalDistance = (rh.position - lh.position).magnitude;
                 }
@@ -357,7 +372,7 @@ public class LineDrawer : MonoBehaviour
         {
             if (bigScale)
             {
-                NewAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 12, 12, 2);
+                NewAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 3, 3, 1.25f);
             }
             else
             {

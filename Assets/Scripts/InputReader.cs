@@ -133,8 +133,11 @@ public class InputReader : MonoBehaviour
     {
         //All of the stuff for the Right Controller
         List<InputDevice> devices = new List<InputDevice>();
-        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Right,devices);
-        if (devices.Count==1)
+        // Filter on Controller as well as Right, and accept more than one match. Asking for
+        // bare "Right" also matches a tracked right hand, so enabling hand tracking alongside
+        // controllers used to push Count to 2 and silently kill all right-hand input.
+        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Controller | InputDeviceCharacteristics.Right, devices);
+        if (devices.Count >= 1)
         {
             RightControllerFound=true;
             InputDevice rightController;
@@ -323,8 +326,9 @@ public class InputReader : MonoBehaviour
 
 
         //Change to the left controller
-        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Left,devices);
-        if (devices.Count == 1)
+        // Same filtering as the right controller above.
+        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Controller | InputDeviceCharacteristics.Left, devices);
+        if (devices.Count >= 1)
         {
             LeftControllerFound=true;
             InputDevice leftController=devices[0];

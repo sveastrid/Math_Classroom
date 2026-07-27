@@ -18,6 +18,7 @@ public class PlayerControls : NetworkBehaviour
     public Transform playerRight;
     public Transform face;
     public seatControl theSeats;
+    public Transform rig;
 
     public NetworkVariable<FixedString32Bytes> playerName = new NetworkVariable<FixedString32Bytes>("username", NetworkVariableReadPermission.Everyone,NetworkVariableWritePermission.Server);
     public NetworkVariable<Vector3> lHPos = new NetworkVariable<Vector3>(new Vector3(0,0,0),NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
@@ -49,6 +50,7 @@ public class PlayerControls : NetworkBehaviour
         playerRight = this.transform.GetChild(3);
         face = this.transform.GetChild(4);
         theSeats = GameObject.Find("Seating Manager").GetComponent<seatControl>();
+        rig = GameObject.Find("XRRig").transform;
 
 
         if (IsOwner)
@@ -106,9 +108,11 @@ public class PlayerControls : NetworkBehaviour
         }
         else
         {
-            Vector3 offset = new Vector3(0, 1.36f, 0);
             Vector3 faceOffset = new Vector3(0, .36f, 0);
-            this.transform.position = myCam.position - offset;
+            // Floor-level tracking origin: the rig's y IS the real floor, so project the head
+            // straight down onto it. The old code subtracted a hardcoded 1.36 m eye height,
+            // which now double-counts and leaves the avatar root floating ~0.3 m up.
+            this.transform.position = new Vector3(myCam.position.x, rig.position.y, myCam.position.z);
             facePos.Value = myCam.position - faceOffset;
             faceRot.Value = myCam.forward;
             lHPos.Value = localLeft.position + 0.2f * localLeft.forward;
@@ -139,7 +143,7 @@ public class PlayerControls : NetworkBehaviour
             {
                 clientIds.Add(client.Key);
             }
-            mySeat.Value = theSeats.seats[clientIds.IndexOf(myId)];
+            mySeat.Value = theSeats.GetSeat(clientIds.IndexOf(myId));
         }
     }
 

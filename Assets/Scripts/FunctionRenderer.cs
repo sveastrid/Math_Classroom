@@ -141,11 +141,17 @@ public class FunctionRenderer : MonoBehaviour
             {
                 if (bigBox)
                 {
-                    vertices[i].y = 2.4f * (vertices[i].y - zmin) / (zmax - zmin) - 1.2f;
-                    GetComponent<MeshRenderer>().material.SetFloat("_TopHeight", 1.2f);
-                    GetComponent<MeshRenderer>().material.SetFloat("_BottomHeight", -1.2f);
-                    vertices[i].x = 12f * (vertices[i].x - xmin) / (xmax - xmin) - 6f;
-                    vertices[i].z = 12f * (vertices[i].z - ymin) / (ymax - ymin) - 6f;
+                    // MR cap: big mode used to span 12 m, which puts the surface through the
+                    // ceiling and out past the walls of a real classroom. 3 m still reads as
+                    // "big" next to the 1.2 m default but stays inside a room.
+                    // The matching axes box is in LineDrawer/NetworkLineDrawer — all four
+                    // SetAxesAutoScale big-mode call sites must stay in step with these numbers,
+                    // or a client's local graph and its networked twin render at different sizes.
+                    vertices[i].y = 1.5f * (vertices[i].y - zmin) / (zmax - zmin) - .75f;
+                    GetComponent<MeshRenderer>().material.SetFloat("_TopHeight", .75f);
+                    GetComponent<MeshRenderer>().material.SetFloat("_BottomHeight", -.75f);
+                    vertices[i].x = 3f * (vertices[i].x - xmin) / (xmax - xmin) - 1.5f;
+                    vertices[i].z = 3f * (vertices[i].z - ymin) / (ymax - ymin) - 1.5f;
                 }
                 else
                 {

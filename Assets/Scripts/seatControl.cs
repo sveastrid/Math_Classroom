@@ -21,50 +21,52 @@ public class seatControl : NetworkBehaviour
     private void makeSeats()
     {
         seats = new List<Vector3>();
-        float r = 2;
-        //main row
-        for (float theta = Mathf.PI/2; theta< Mathf.PI; theta += Mathf.PI/10)
+        // Concentric floor arcs instead of stacked vertical rows — MR has a real floor
+        // and a real ceiling, so seats must all sit at y = 0.
+        float[] radii = { 2.0f, 2.9f, 3.8f };
+
+        foreach (float r in radii)
         {
-            if (theta > Mathf.PI/2)
+            for (float theta = Mathf.PI / 2; theta < Mathf.PI; theta += Mathf.PI / 10)
             {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
-                seats.Add(new Vector3(-r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
+                if (theta > Mathf.PI / 2)
+                {
+                    seats.Add(new Vector3(r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
+                    seats.Add(new Vector3(-r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
+                }
+                else
+                {
+                    seats.Add(new Vector3(r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
+                }
             }
-            else
-            {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), 0, r * Mathf.Sin(theta)));
-            }
-            
+        }
+    }
+
+    /// <summary>
+    /// Seat lookup that cannot throw. Relay allocates 12 slots but the arc geometry and the
+    /// client list can disagree, and PlayerControls indexes this by connection order — an out
+    /// of range or missing client id used to throw ArgumentOutOfRangeException on join.
+    /// </summary>
+    public Vector3 GetSeat(int index)
+    {
+        if (seats == null || seats.Count == 0)
+        {
+            makeSeats();
         }
 
-        //row above
-        for (float theta = Mathf.PI / 2; theta < Mathf.PI; theta += Mathf.PI / 10)
+        if (index < 0)
         {
-            if (theta > Mathf.PI / 2)
-            {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), 1, r * Mathf.Sin(theta)));
-                seats.Add(new Vector3(-r * Mathf.Cos(theta), 1, r * Mathf.Sin(theta)));
-            }
-            else
-            {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), 1, r * Mathf.Sin(theta)));
-            }
-
+            Debug.LogWarning("seatControl.GetSeat: client id not found in the connected client list; using the last seat.");
+            return seats[seats.Count - 1];
         }
-        //row below
-        for (float theta = Mathf.PI / 2; theta < Mathf.PI; theta += Mathf.PI / 10)
+
+        if (index >= seats.Count)
         {
-            if (theta > Mathf.PI / 2)
-            {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), -1, r * Mathf.Sin(theta)));
-                seats.Add(new Vector3(-r * Mathf.Cos(theta), -1, r * Mathf.Sin(theta)));
-            }
-            else
-            {
-                seats.Add(new Vector3(r * Mathf.Cos(theta), -1, r * Mathf.Sin(theta)));
-            }
-
+            Debug.LogWarning($"seatControl.GetSeat: seat {index} requested but only {seats.Count} exist; wrapping.");
+            return seats[index % seats.Count];
         }
+
+        return seats[index];
     }
 
     public void Setup(PlayerControls newPlayer)

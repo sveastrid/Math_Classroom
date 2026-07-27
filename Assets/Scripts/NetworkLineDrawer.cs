@@ -128,7 +128,7 @@ public class NetworkLineDrawer : NetworkBehaviour
             {
                 if (bigScale)
                 {
-                    axesDraw.SetAxesAutoScale(xmin, xmax, ymin, ymax, zmin, zmax, 12, 12, 2);
+                    axesDraw.SetAxesAutoScale(xmin, xmax, ymin, ymax, zmin, zmax, 3, 3, 1.25f);
                 }
                 else
                 {
@@ -344,7 +344,7 @@ public class NetworkLineDrawer : NetworkBehaviour
         {
             if (bigScale)
             {
-                netObjNewAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 12, 12, 2);
+                netObjNewAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 3, 3, 1.25f);
             }
             else
             {
@@ -386,7 +386,7 @@ public class NetworkLineDrawer : NetworkBehaviour
             {
                 if (bigScale)
                 {
-                    networkGraphAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 12, 12, 2);
+                    networkGraphAxes.GetComponent<GraphAxisControl>().SetAxesAutoScale(x1, x2, y1, y2, z1, z2, 3, 3, 1.25f);
                 }
                 else
                 {

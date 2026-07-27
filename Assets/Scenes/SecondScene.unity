@@ -26,13 +26,13 @@ RenderSettings:
   m_AmbientIntensity: 1
   m_AmbientMode: 3
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
-  m_SkyboxMaterial: {fileID: 2100000, guid: 68fcb37f39e13a44d8ab3090b54247e5, type: 2}
+  m_SkyboxMaterial: {fileID: 0}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
   m_FlareFadeSpeed: 3
   m_HaloTexture: {fileID: 0}
   m_SpotCookie: {fileID: 10001, guid: 0000000000000000e000000000000000, type: 0}
-  m_DefaultReflectionMode: 0
+  m_DefaultReflectionMode: 1
   m_DefaultReflectionResolution: 128
   m_ReflectionBounces: 1
   m_ReflectionIntensity: 1
@@ -449,7 +449,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize: 10
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -627,6 +627,7 @@ MonoBehaviour:
   drawLine: {fileID: 1511086727}
   GraphMenu: {fileID: 4314116683648772683, guid: 077a6d091f45efb47a963b33c73b07be,
     type: 3}
+  passthrough: {fileID: 1056799362}
 --- !u!1 &411860976
 GameObject:
   m_ObjectHideFlags: 0
@@ -1309,6 +1310,9 @@ GameObject:
   - component: {fileID: 1056799357}
   - component: {fileID: 1056799355}
   - component: {fileID: 1056799359}
+  - component: {fileID: 1056799360}
+  - component: {fileID: 1056799361}
+  - component: {fileID: 1056799362}
   m_Layer: 0
   m_Name: XRRig
   m_TagString: Untagged
@@ -1349,8 +1353,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_CameraFloorOffsetObject: {fileID: 372096318}
-  m_RequestedTrackingMode: 0
-  m_TrackingOriginMode: 1
+  m_RequestedTrackingMode: 2
+  m_TrackingOriginMode: 2
   m_TrackingSpace: 0
   m_CameraYOffset: 1.36144
 --- !u!4 &1056799358
@@ -1380,15 +1384,61 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e4ecd317378d0764cb6e8580592567bf, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
+  m_Name:
+  m_EditorClassIdentifier:
   Inputs: {fileID: 1921305717}
   RightHand: {fileID: 776116463}
   theSeats: {fileID: 743892609}
   myPlayer: {fileID: 0}
+  head: {fileID: 1497335991}
   RotationAngle: 20
   RotationSpeed: 0.5
   MovingSpeed: 3
+--- !u!114 &1056799360
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1056799354}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7e933e81d3c20c74ea6fdc708a67e3a5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  isInsightPassthroughEnabled: 1
+--- !u!114 &1056799361
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1056799354}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 555725d48e9051a4bb6b8d45178c2fdd, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  projectionSurfaceType: 0
+  overlayType: 1
+  compositionDepth: 0
+  hidden: 0
+--- !u!114 &1056799362
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1056799354}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7d3f1a25c94b4e2ea1c6b8f0d5e37a41, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  passthroughLayer: {fileID: 1056799361}
+  targetCamera: {fileID: 1497335995}
+  vrSkybox: {fileID: 2100000, guid: 68fcb37f39e13a44d8ab3090b54247e5, type: 2}
+  startInPassthrough: 1
 --- !u!1001 &1145586095
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2026,7 +2076,7 @@ MonoBehaviour:
     m_Bits: 1
   m_VolumeTrigger: {fileID: 0}
   m_VolumeFrameworkUpdateModeOption: 2
-  m_RenderPostProcessing: 1
+  m_RenderPostProcessing: 0
   m_Antialiasing: 0
   m_AntialiasingQuality: 2
   m_StopNaN: 0
@@ -2064,8 +2114,8 @@ Camera:
   m_GameObject: {fileID: 1497335990}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.25939834, g: 0.3749782, b: 0.5566038, a: 0}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 0}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0

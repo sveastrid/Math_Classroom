@@ -24,6 +24,9 @@ public class MenuControl : MonoBehaviour
     public NetworkLineDrawer netDrawLine;
     public LineDrawer drawLine;
     public GameObject GraphMenu;
+    // Passthrough is a per-user comfort setting, like brightness — deliberately NOT a
+    // NetworkVariable. One student switching to full VR must not drag the class with them.
+    public PassthroughController passthrough;
 
     private pointerControl currentPointer;
     private bool graphOpen = false;
@@ -511,6 +514,18 @@ public class MenuControl : MonoBehaviour
                     seats.TurnOnAssignedSeats();
                     OnKey.KeepOn();
                     OffKey.TurnOff();
+                    CloseMenu();
+                }
+                else if (pressedKey.keyName == "Passthrough")
+                {
+                    if (passthrough == null)
+                    {
+                        passthrough = FindFirstObjectByType<PassthroughController>(FindObjectsInactive.Include);
+                    }
+                    if (passthrough != null)
+                    {
+                        passthrough.Toggle();
+                    }
                     CloseMenu();
                 }
                 else if (pressedKey.keyName == "Delete All")
