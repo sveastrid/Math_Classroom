@@ -2,7 +2,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Finishes the Meta-side half of the passthrough conversion.
+/// Finishes the Meta-side half of the passthrough, shared-anchor and boundaryless conversions.
 ///
 /// Everything else in the MR conversion lives in files that can be edited directly
 /// (scenes, URP assets, ProjectSettings, AndroidManifest.xml). OVRProjectConfig cannot —
@@ -10,7 +10,8 @@ using UnityEngine;
 /// so it has to be written from the Editor. Without it:
 ///
 ///   * Meta > Tools > Android Manifest Tool regenerates AndroidManifest.xml WITHOUT the
-///     passthrough feature tag, silently undoing Assets/Plugins/Android/AndroidManifest.xml.
+///     passthrough feature tag, WITHOUT the two anchor permissions and WITHOUT the boundary
+///     visibility permission, silently undoing Assets/Plugins/Android/AndroidManifest.xml.
 ///   * Meta's Project Setup Tool reports a Required failure for MR apps that still use the
 ///     black system splash background.
 ///
@@ -19,7 +20,10 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class MRPassthroughSetup
 {
-    const string AppliedKey = "MathClassroom.MRPassthroughSetup.Applied.v1";
+    // Bumped when the settings this writes change, so an Editor that is already open picks
+    // them up on the next domain reload instead of only after a restart (SessionState is
+    // per-Editor-session, not per-domain-reload).
+    const string AppliedKey = "MathClassroom.MRPassthroughSetup.Applied.v3";
 
     static MRPassthroughSetup()
     {
@@ -50,6 +54,42 @@ public static class MRPassthroughSetup
         if (config.insightPassthroughSupport != OVRProjectConfig.FeatureSupport.Required)
         {
             config.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
+            changed = true;
+        }
+
+        // Shared spatial anchors (ClassroomAnchor.cs). These two toggles are the only source
+        // of com.oculus.permission.USE_ANCHOR_API and .IMPORT_EXPORT_IOT_MAP_DATA in the
+        // manifest — OVRManifestPreprocessor writes them from here, and with the toggles off
+        // it actively REMOVES them again. AnchorSupport is a two-state enum (Disabled/Enabled),
+        // unlike the FeatureSupport tri-states around it.
+        if (config.anchorSupport != OVRProjectConfig.AnchorSupport.Enabled)
+        {
+            config.anchorSupport = OVRProjectConfig.AnchorSupport.Enabled;
+            changed = true;
+        }
+
+        if (config.sharedAnchorSupport != OVRProjectConfig.FeatureSupport.Required)
+        {
+            config.sharedAnchorSupport = OVRProjectConfig.FeatureSupport.Required;
+            changed = true;
+        }
+
+        // Deliberately NOT enabling colocationSessionSupport. The Bluetooth/wifi nearby-session
+        // discovery it adds is a second matchmaking layer next to the Relay room code, and this
+        // app already has one — see classroomAnchorUpdate.md §6.8.
+
+        // Boundaryless (PassthroughController.SetPassthrough). Lets the app ask the runtime to
+        // stop drawing the Guardian grid so students can walk the real classroom. Exactly like
+        // the two anchor toggles above, this is the ONLY source of
+        // com.oculus.permission.BOUNDARY_VISIBILITY in the manifest — OVRManifestPreprocessor
+        // writes it from here (:1029-1039), and with the toggle at None it removes it again.
+        //
+        // Required and Supported produce identical manifest output, since the preprocessor only
+        // tests != None. Required to match insightPassthroughSupport above: boundary suppression
+        // is a passthrough-only operation and does nothing in VR mode.
+        if (config.boundaryVisibilitySupport != OVRProjectConfig.FeatureSupport.Required)
+        {
+            config.boundaryVisibilitySupport = OVRProjectConfig.FeatureSupport.Required;
             changed = true;
         }
 
@@ -89,6 +129,7 @@ public static class MRPassthroughSetup
         {
             OVRProjectConfig.CommitProjectConfig(config);
             Debug.Log("MRPassthroughSetup: OVRProjectConfig updated — passthrough Required, " +
+                      "anchors Enabled, shared anchors Required, boundary visibility Required, " +
                       "contextual passthrough splash, Quest 2/Pro/3/3S targets.");
         }
         else if (verbose)

@@ -5,7 +5,16 @@ using UnityEngine;
 
 public class FunctionEvaluator : MonoBehaviour
 {
+    //Kept so FunctionRenderer and anything else graphing z = f(x,y) is untouched.  Vector fields are
+    //the only caller that needs a third variable.  Note that this silently evaluates a 'z' in the
+    //string as 0 - fine today because the graphing keyboard has no z key, so a z cannot reach here
+    //from the UI.  If one is ever added, delete this overload and let the compiler find the callers.
     public static float EvaluateFunction(string function, float x, float y)
+    {
+        return EvaluateFunction(function, x, y, 0f);
+    }
+
+    public static float EvaluateFunction(string function, float x, float y, float z)
     {
         List<float> numbers = new List<float>();
         List<char> operations = new List<char>();
@@ -25,7 +34,7 @@ public class FunctionEvaluator : MonoBehaviour
             if (function[0] == '(')
             {
                 string insideParenthesis = FindInnerExpression(function);
-                numbers.Add(EvaluateFunction(insideParenthesis, x, y));
+                numbers.Add(EvaluateFunction(insideParenthesis, x, y, z));
                 function = function.Substring(insideParenthesis.Length + 2);
             }
             else if (function[0] == 'c' || function[0] == 's' || function[0] == 't')
@@ -37,17 +46,17 @@ public class FunctionEvaluator : MonoBehaviour
                 string insideParenthesis = FindInnerExpression(function.Substring(3));
                 if (function[0] == 'c')
                 {
-                    numbers.Add((float)Mathf.Cos(EvaluateFunction(insideParenthesis, x, y)));
+                    numbers.Add((float)Mathf.Cos(EvaluateFunction(insideParenthesis, x, y, z)));
                     function = function.Substring(insideParenthesis.Length + 5);
                 }
                 else if (function[0] == 's')
                 {
-                    numbers.Add((float)Mathf.Sin(EvaluateFunction(insideParenthesis, x, y)));
+                    numbers.Add((float)Mathf.Sin(EvaluateFunction(insideParenthesis, x, y, z)));
                     function = function.Substring(insideParenthesis.Length + 5);
                 }
                 else if (function[0] == 't')
                 {
-                    numbers.Add((float)Mathf.Tan(EvaluateFunction(insideParenthesis, x, y)));
+                    numbers.Add((float)Mathf.Tan(EvaluateFunction(insideParenthesis, x, y, z)));
                     function = function.Substring(insideParenthesis.Length + 5);
                 }
             }
@@ -69,6 +78,11 @@ public class FunctionEvaluator : MonoBehaviour
             else if (function[0] == 'y')
             {
                 numbers.Add(y);
+                function = function.Substring(1);
+            }
+            else if (function[0] == 'z')
+            {
+                numbers.Add(z);
                 function = function.Substring(1);
             }
             else if (function[0] == '-')

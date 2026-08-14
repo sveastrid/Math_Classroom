@@ -27,6 +27,7 @@ public class LineDrawer : MonoBehaviour
     public GameObject graph;
     public GameObject graphAxes;
     public GameObject sphericalAxes;
+    public GameObject vectorField;
     public bool drawStraight = false;
     public GrabControl rightGrabber;
     public GrabControl leftGrabber;
@@ -36,6 +37,12 @@ public class LineDrawer : MonoBehaviour
     // Bounds for the two-handed resize, in multiples of the drawing's authored size.
     public float MinDrawingScale = 0.05f;
     public float MaxDrawingScale = 5f;
+
+    // Bounds for the A + joystick gesture, in the same spirit as MinDrawingScale/MaxDrawingScale:
+    // a real room has walls, and there is no reset control.
+    public float MinVectorScale = 0.05f;
+    public float MaxVectorScale = 20f;
+    public float VectorScaleSpeed = 1f;
 
     private PipeRenderer rightDrawLine;
     private PipeRenderer leftDrawLine;
@@ -69,6 +76,12 @@ public class LineDrawer : MonoBehaviour
             else if (inputs.ButtonBDown)
             {
                 currentAction = "deletingLines";
+            }
+            // Before the plain-joystick test, which is the whole mechanism: holding A claims the
+            // left stick for vector-field scaling and leaves line width working without it.
+            else if (inputs.ButtonA && inputs.leftJoystick[1] != 0)
+            {
+                currentAction = "scalingVectorField";
             }
             else if (inputs.leftJoystick[1] != 0)
             {
@@ -186,6 +199,20 @@ public class LineDrawer : MonoBehaviour
             else if (inputs.leftJoystick[1] == 0)
             {
                 currentAction = "listening";
+            }
+        }
+        else if (currentAction == "scalingVectorField")
+        {
+            if (!inputs.ButtonA || inputs.leftJoystick[1] == 0)
+            {
+                currentAction = "listening";
+            }
+            else
+            {
+                // Multiplicative, so a push feels the same whether the arrows are currently tiny or
+                // huge -- the same reason the two-handed resize works on a ratio rather than a
+                // delta. At VectorScaleSpeed 1 a full deflection is about e per second.
+                ScaleVectorFields(1f + inputs.leftJoystick[1] * VectorScaleSpeed * Time.deltaTime);
             }
         }
         else if (currentAction == "grabbingRH")
@@ -360,6 +387,77 @@ public class LineDrawer : MonoBehaviour
         netLineDraw.CreateNetworkGraph(myNetworkDrawingsObjectId, function, center, xmin, xmax, ymin, ymax, NewGraph.GetComponent<FunctionRenderer>().zmin, NewGraph.GetComponent<FunctionRenderer>().zmax, xIncrement, yIncrement, zIncrement, zScale, bigScale);
 
         DrawLocalGraphAxes(xmin, xmax, ymin, ymax, NewGraph.GetComponent<FunctionRenderer>().zmin, NewGraph.GetComponent<FunctionRenderer>().zmax, zScale, zIncrement, xIncrement, yIncrement, NewGraph.transform, bigScale);
+    }
+
+    // Sizes must match the axes DrawLocalGraphAxes drops below: SetAxesAutoScale(-5, 5, ..., 1.2f)
+    // gives 1.2 / 10 = 0.12 world metres per graph unit. If you ever change one, change both, or the
+    // arrows come off the grid.
+    private const int FieldMin = -5;
+    private const int FieldMax = 5;
+    private const float FieldUnitsPerGraphUnit = .12f;
+
+    // Plot at multiples of 2 only: {-4, -2, 0, 2, 4} per axis, 5^3 = 125 arrows. This is the source
+    // of truth for the lattice -- it is passed to SetField and it goes over the wire, so the
+    // serialized `stride` on either prefab never decides anything. NOT a performance dial; changing
+    // it changes what everyone in the room sees.
+    private const int FieldStride = 2;
+
+    public void DrawVectorField(string fx, string fy, string fz)
+    {
+        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        GameObject NewField = Instantiate(vectorField, Vector3.zero, Quaternion.identity);
+        NewField.transform.SetParent(Drawings);
+        try
+        {
+            NewField.GetComponent<VectorFieldRenderer>()
+                    .SetField(fx, fy, fz, FieldMin, FieldMax, FieldStride, FieldUnitsPerGraphUnit, 1f);
+        }
+        catch (InvalidOperationException e)
+        {
+            // Destroy and rethrow before anything is enqueued or sent. MenuControl catches this and
+            // puts the message in the error label; the wire only ever carries validated expressions.
+            Destroy(NewField);
+            throw e;
+        }
+        UnpairedLines.Enqueue(NewField);
+        NewField.transform.position += center;
+
+        // The lattice travels with the field. A twin that sampled a different stride would draw a
+        // different number of arrows AND, through the auto scale, a different length for every one
+        // of them -- see vectorFieldUpdates2.md 12.9.
+        netLineDraw.CreateNetworkVectorField(myNetworkDrawingsObjectId, fx, fy, fz, center,
+                                             FieldMin, FieldMax, FieldStride, FieldUnitsPerGraphUnit);
+
+        // Reused verbatim. scaleZ true + bigScale false resolves to
+        // SetAxesAutoScale(-5, 5, -5, 5, -5, 5, 1.2f, 1.2f, 1.2f) -- the same box Draw Grid makes --
+        // and parenting to the field is what makes RemoveNetworkLine and Delete All take both away.
+        //
+        // The order of the last three statements is the pairing contract: NetLineControl.Start()
+        // dequeues UnpairedLines on the owner in network spawn order, so the local enqueue order has
+        // to match -- field, then axes, with nothing in between. DrawFunction depends on the same
+        // thing.
+        DrawLocalGraphAxes(FieldMin, FieldMax, FieldMin, FieldMax, FieldMin, FieldMax, true,
+                           FieldUnitsPerGraphUnit, FieldUnitsPerGraphUnit, FieldUnitsPerGraphUnit,
+                           NewField.transform, false);
+    }
+
+    // Every vector field under the local Drawings tree, not a selected one: there is no selection
+    // mechanism in this project, and Delete All already means "everything I own".
+    public void ScaleVectorFields(float factor)
+    {
+        for (int i = 0; i < Drawings.childCount; i++)
+        {
+            VectorFieldRenderer field = Drawings.GetChild(i).GetComponent<VectorFieldRenderer>();
+            if (field == null) continue;
+
+            float target = Mathf.Clamp(field.lengthScale * factor, MinVectorScale, MaxVectorScale);
+            field.SetLengthScale(target);
+
+            // Local copy first, networked twin second -- the dual-copy rule. pairedNetLineId is
+            // stamped by NetLineControl.Start(); MoveNetworkLines resolves the twin the same way.
+            netLineDraw.SetVectorFieldScale(
+                Drawings.GetChild(i).GetComponent<LineControl>().pairedNetLineId, target);
+        }
     }
 
     public void DrawLocalGraphAxes(float x1, float x2, float y1, float y2, float z1, float z2, bool scaleZ, float zIncrement, float xIncrement, float yIncrement, Transform parent, bool bigScale)

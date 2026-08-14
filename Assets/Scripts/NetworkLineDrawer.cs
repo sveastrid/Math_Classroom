@@ -15,6 +15,7 @@ public class NetworkLineDrawer : NetworkBehaviour
     public GameObject NetworkGraphAxesPrefab;
     public GameObject NetworkPlane;
     public GameObject NetworkSphericalAxesPrefab;
+    public GameObject NetworkVectorFieldPrefab;
 
     public override void OnNetworkSpawn()
     {
@@ -28,6 +29,24 @@ public class NetworkLineDrawer : NetworkBehaviour
     private void DebugClientRpc(string s)
     {
         Debug.Log(s);
+    }
+
+    /// <summary>
+    /// The axis set that belongs to a drawing, or null. A graph's axes are its only child and have
+    /// always been at index 0, but a vector field fills itself with one arrow GameObject per
+    /// lattice point BEFORE its axes are parented in, so for a field the axes are the last child,
+    /// not the first. Searching by tag is the only thing that is true of both.
+    /// </summary>
+    private static Transform FindAxesChild(Transform drawing)
+    {
+        for (int i = 0; i < drawing.childCount; i++)
+        {
+            if (drawing.GetChild(i).tag == "Axes")
+            {
+                return drawing.GetChild(i);
+            }
+        }
+        return null;
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -98,6 +117,32 @@ public class NetworkLineDrawer : NetworkBehaviour
                             TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
                         }
                     });
+                }
+                else if (nextDrawing.tag == "VectorField")
+                {
+                    VectorFieldRenderer field = nextDrawing.GetComponent<VectorFieldRenderer>();
+                    LateSyncVectorFieldClientRpc(nextDrawing.GetComponent<NetworkObject>().NetworkObjectId, field.fx, field.fy, field.fz, field.min, field.max, field.stride, field.unitsPerGraphUnit, field.lengthScale, new ClientRpcParams
+                    {
+                        Send = new ClientRpcSendParams
+                        {
+                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
+                        }
+                    });
+
+                    // The field's axes, exactly as the "Graph" branch replays a graph's axes above —
+                    // except that they are not child 0 here, see FindAxesChild.
+                    Transform fieldAxesTransform = FindAxesChild(nextDrawing);
+                    if (fieldAxesTransform != null)
+                    {
+                        GraphAxisControl fieldAxes = fieldAxesTransform.GetComponent<GraphAxisControl>();
+                        LateSyncAxesClientRpc(fieldAxesTransform.GetComponent<NetworkObject>().NetworkObjectId, fieldAxes.axesXMin, fieldAxes.axesXMax, fieldAxes.axesYMin, fieldAxes.axesYMax, fieldAxes.axesZMin, fieldAxes.axesZMax, fieldAxes.xIncrement, fieldAxes.yIncrement, fieldAxes.zIncrement, true, false, new ClientRpcParams
+                        {
+                            Send = new ClientRpcSendParams
+                            {
+                                TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
+                            }
+                        });
+                    }
                 }
                 else
                 {
@@ -240,6 +285,78 @@ public class NetworkLineDrawer : NetworkBehaviour
             }
             
             networkGraph.transform.position += center;
+        }
+    }
+
+    public void CreateNetworkVectorField(ulong netDrawingsId, string fx, string fy, string fz, Vector3 center, int min, int max, int stride, float units)
+    {
+        CreateNetworkVectorFieldServerRpc(netDrawingsId, fx, fy, fz, center, min, max, stride, units);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    private void CreateNetworkVectorFieldServerRpc(ulong netDrawingsId, string fx, string fy, string fz, Vector3 center, int min, int max, int stride, float units, ServerRpcParams rpcParams = default)
+    {
+        GameObject NewField = Instantiate(NetworkVectorFieldPrefab, Vector3.zero, Quaternion.identity);
+        NetworkObject netObj = NewField.GetComponent<NetworkObject>();
+        netObj.SpawnWithOwnership(rpcParams.Receive.SenderClientId);
+
+        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(netDrawingsId, out var networkDrawings))
+        {
+            NewField.transform.SetParent(networkDrawings.transform);
+            UpdateParentClientRpc(netObj.NetworkObjectId, netDrawingsId);
+        }
+
+        netObj.GetComponent<VectorFieldRenderer>().SetField(fx, fy, fz, min, max, stride, units, 1f);
+        NewField.transform.position += center;
+        SetVectorFieldClientRpc(netObj.NetworkObjectId, fx, fy, fz, center, min, max, stride, units);
+
+        // Same call CreateNetworkGraphServerRpc makes for a graph's axes, with the field's own net
+        // id as the parent -- so the axes become a child of the field, which is what makes the
+        // B-button delete and Delete All take both away. Last, deliberately: SetField above has
+        // already filled the field with arrow children, so the axes land at the END of the child
+        // list, which is why nothing may look them up by index (FindAxesChild).
+        CreateNetworkGraphAxesWithOwnerServerRpc(rpcParams.Receive.SenderClientId, netObj.NetworkObjectId, center, min, max, min, max, min, max, units, units, units, true, false);
+    }
+
+    [ClientRpc]
+    private void SetVectorFieldClientRpc(ulong netId, string fx, string fy, string fz, Vector3 center, int min, int max, int stride, float units)
+    {
+        // Not optional and not defensive: the server already ran SetField and already applied
+        // center, so without this the host's copy is offset twice. SetFunctionClientRpc has the
+        // same guard for the same reason.
+        if (IsServer)
+        {
+            return;
+        }
+        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(netId, out var networkField))
+        {
+            networkField.GetComponent<VectorFieldRenderer>().SetField(fx, fy, fz, min, max, stride, units, 1f);
+            networkField.transform.position += center;
+        }
+    }
+
+    [ClientRpc]
+    private void LateSyncVectorFieldClientRpc(ulong netId, string fx, string fy, string fz, int min, int max, int stride, float units, float lengthScale, ClientRpcParams rpcParams)
+    {
+        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(netId, out var networkField))
+        {
+            // lengthScale travels here even though NetVectorFieldControl also carries it as a
+            // NetworkVariable: at spawn the late joiner's field has no geometry yet, so its
+            // OnNetworkSpawn can only cache the value. Passing it alongside the functions makes the
+            // one call that builds the geometry also give it the right scale, with no ordering race.
+            networkField.GetComponent<VectorFieldRenderer>().SetField(fx, fy, fz, min, max, stride, units, lengthScale);
+        }
+    }
+
+    public void SetVectorFieldScale(ulong netId, float scale)
+    {
+        if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(netId, out var networkField))
+        {
+            NetVectorFieldControl control = networkField.GetComponent<NetVectorFieldControl>();
+            if (control != null)
+            {
+                control.SetLengthScale(scale);
+            }
         }
     }
 
@@ -491,14 +608,12 @@ public class NetworkLineDrawer : NetworkBehaviour
     {
         if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(netId, out NetworkObject networkLineObject))
         {
-            if (networkLineObject.transform.childCount > 0)
+            Transform axes = FindAxesChild(networkLineObject.transform);
+            if (axes != null)
             {
-                if (networkLineObject.transform.GetChild(0).tag == "Axes")
-                {
-                    networkLineObject.transform.GetChild(0).GetComponent<NetworkObject>().Despawn(true);
-                }
+                axes.GetComponent<NetworkObject>().Despawn(true);
             }
-            
+
             networkLineObject.Despawn(true);
         }
     }
@@ -516,12 +631,10 @@ public class NetworkLineDrawer : NetworkBehaviour
             for (int i = 0; i < networkDrawings.transform.childCount; i++)
             {
                 NetworkObject line = networkDrawings.transform.GetChild(i).GetComponent<NetworkObject>();
-                if (line.transform.childCount > 0)
+                Transform axes = FindAxesChild(line.transform);
+                if (axes != null)
                 {
-                    if (line.transform.GetChild(0).tag == "Axes")
-                    {
-                        line.transform.GetChild(0).GetComponent<NetworkObject>().Despawn(true);
-                    }
+                    axes.GetComponent<NetworkObject>().Despawn(true);
                 }
                 line.Despawn(true);
             }

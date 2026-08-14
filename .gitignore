@@ -66,6 +66,9 @@ sysinfo.txt
 /Math_Classroom_Web_Build/
 /v2_windows_build/
 
+# IL2CPP/Gradle scratch for the Android build, dropped at the repo root
+/.utmp/
+
 # Crashlytics generated file
 crashlytics-build.properties
 

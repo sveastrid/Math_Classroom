@@ -66,7 +66,21 @@ public class PassthroughController : MonoBehaviour
         stateRemembered = true;
 
         if (OVRManager.instance != null)
+        {
             OVRManager.instance.isInsightPassthroughEnabled = on;
+
+            // Boundaryless: ask the runtime to stop drawing the Guardian grid so students can walk
+            // around the real classroom. Suppression is only legal while passthrough is up
+            // (OVRManager.UpdateBoundary returns early otherwise) and Meta's own docstring on the
+            // field requires it to track the layer state, so it is set here rather than once at
+            // startup — otherwise turning passthrough off from the menu would leave the request
+            // stuck on. That gating is also the safety story: with the grid hidden, passthrough
+            // showing the real room is the only thing warning a student about a wall, so the two
+            // must go off together. OVRManager re-requests every frame until the system agrees,
+            // so there is nothing to wait for here, and the system is allowed to refuse (it logs
+            // "Cannot suppress boundary visibility" once and carries on).
+            OVRManager.instance.shouldBoundaryVisibilityBeSuppressed = on;
+        }
 
         if (passthroughLayer != null)
             passthroughLayer.enabled = on;

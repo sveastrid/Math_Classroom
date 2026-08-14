@@ -24,6 +24,7 @@ public class MenuControl : MonoBehaviour
     public NetworkLineDrawer netDrawLine;
     public LineDrawer drawLine;
     public GameObject GraphMenu;
+    public GameObject VectorFieldMenu;
     // Passthrough is a per-user comfort setting, like brightness — deliberately NOT a
     // NetworkVariable. One student switching to full VR must not drag the class with them.
     public PassthroughController passthrough;
@@ -73,6 +74,24 @@ public class MenuControl : MonoBehaviour
     private static bool bigScale = false;
     private GameObject incrementKeys;
     private GameObject scaleSizeKeys;
+
+    private bool vectorOpen = false;
+    // Static for the same reason functionString/xMin/bigScale are: what the user typed survives
+    // closing and reopening the menu, and survives a scene reload within a session.
+    private static string xFunctionString = "";
+    private static string yFunctionString = "";
+    private static string zFunctionString = "";
+    // 0 = Fx, 1 = Fy, 2 = Fz — which of the three boxes the keys type into. An int rather than a
+    // second bool: with three boxes a pair of bools has a state that means nothing, and a bug the
+    // first time both are true. (Unlike the strings, this does not survive reopening the page:
+    // OpenVectorFieldMenu selects Fx every time, so the highlight and the target always agree.)
+    private static int changingFieldComponent = 0;
+    private TextMeshPro xFunctionText;
+    private TextMeshPro yFunctionText;
+    private TextMeshPro zFunctionText;
+    private keyInfo XFunctionKey;
+    private keyInfo YFunctionKey;
+    private keyInfo ZFunctionKey;
 
     private void Start()
     {
@@ -155,6 +174,67 @@ public class MenuControl : MonoBehaviour
                 }
             }
         }
+        else if (vectorOpen)  //when the vector field menu is open
+        {
+            if (inputs.RightMainTriggerDown && currentMenu != null)
+            {
+                if (currentPointer.currentKey != null)
+                {
+                    pressedKey = currentPointer.currentKey;
+                    pressedKey.MakeBigger();
+                }
+
+                if (currentPointer.currentLetter == "Enter")
+                {
+
+                }
+                else if (currentPointer.currentLetter == "Function Name")   //Fx(x,y,z)=
+                {
+                    SelectFieldComponent(0);
+                }
+                else if (currentPointer.currentLetter == "Function Name y")   //Fy(x,y,z)=
+                {
+                    SelectFieldComponent(1);
+                }
+                else if (currentPointer.currentLetter == "Function Name z")   //Fz(x,y,z)=
+                {
+                    SelectFieldComponent(2);
+                }
+                else if (currentPointer.currentLetter == "Back")
+                {
+                    string typed = CurrentFieldString();
+                    if (typed.Length > 0)
+                    {
+                        SetCurrentFieldString(typed.Remove(typed.Length - 1));
+                    }
+                }
+                else if (currentPointer.currentLetter == "Clear")
+                {
+                    xFunctionString = "";
+                    yFunctionString = "";
+                    zFunctionString = "";
+                    xFunctionText.SetText(xFunctionString);
+                    yFunctionText.SetText(yFunctionString);
+                    zFunctionText.SetText(zFunctionString);
+                    errorText.SetText("");
+                    SelectFieldComponent(0);
+                }
+                else if (currentPointer.currentLetter == "Vector Fields")
+                {
+                    //already on this page
+                }
+                else if (currentPointer.currentLetter == "Functions")
+                {
+                    OpenGraphMenu();
+                }
+                else
+                {
+                    // Everything else appends, including the x/y/z variable keys - they are
+                    // variables, so the literal keyName is exactly what belongs in the equation.
+                    SetCurrentFieldString(CurrentFieldString() + currentPointer.currentLetter);
+                }
+            }
+        }
         else if (!graphOpen)
         {
             if (inputs.RightMainTriggerDown && currentMenu != null)
@@ -217,67 +297,7 @@ public class MenuControl : MonoBehaviour
                 }
                 else if (currentPointer.currentLetter == "Graph")
                 {
-                    Destroy(currentMenu);
-                    float distance = 1.3f;
-                    currentMenu = Instantiate(GraphMenu, myCam.position + distance*myCam.forward.normalized, Quaternion.identity);
-                    currentMenu.transform.rotation = myCam.rotation;
-                    currentMenu.transform.position += -.7f * currentMenu.transform.right;
-                    functionText = currentMenu.transform.GetChild(0).GetChild(1).GetComponent<TextMeshPro>();
-                    errorText = currentMenu.transform.GetChild(0).GetChild(8).GetComponent<TextMeshPro>();
-                    incrementKeys = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).gameObject;
-                    scaleSizeKeys = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).gameObject;
-                    xMinText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(7).GetComponent<TextMeshPro>();
-                    xMaxText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(8).GetComponent<TextMeshPro>();
-                    yMinText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(9).GetComponent<TextMeshPro>();
-                    yMaxText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(10).GetComponent<TextMeshPro>();
-                    zStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(1).GetComponent<TextMeshPro>();
-                    xStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(3).GetComponent<TextMeshPro>();
-                    yStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(5).GetComponent<TextMeshPro>();
-                    FunctionKey = currentMenu.transform.GetChild(0).GetChild(0).GetComponent<keyInfo>();
-                    XMinKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(2).GetComponent<keyInfo>();
-                    XMaxKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(3).GetComponent<keyInfo>();
-                    YMinKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(5).GetComponent<keyInfo>();
-                    YMaxKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(6).GetComponent<keyInfo>();
-                    ZScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(11).GetComponent<keyInfo>();
-                    ZStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(0).GetComponent<keyInfo>();
-                    XStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(2).GetComponent<keyInfo>();
-                    YStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(4).GetComponent<keyInfo>();
-                    BigScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).GetChild(1).GetComponent<keyInfo>();
-                    SmallScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).GetChild(0).GetComponent<keyInfo>();
-                    FunctionKey.KeepOn();
-                    changingFunction = true;
-                    functionText.SetText(functionString);
-                    xMinText.SetText(xMin.ToString());
-                    xMaxText.SetText(xMax.ToString());
-                    yMinText.SetText(yMin.ToString());
-                    yMaxText.SetText(yMax.ToString());
-                    zStepText.SetText(zStepNum.ToString());
-                    xStepText.SetText(xStepNum.ToString());
-                    yStepText.SetText(yStepNum.ToString());
-
-                    graphOpen = true;
-                    if (autoScaleZ)
-                    {
-                        ZScaleKey.KeepOn();
-                        incrementKeys.SetActive(false);
-                        scaleSizeKeys.SetActive(true);
-                    }
-                    else
-                    {
-                        ZScaleKey.TurnOff();
-                        incrementKeys.SetActive(true);
-                        scaleSizeKeys.SetActive(false);
-                    }
-                    if (bigScale)
-                    {
-                        BigScaleKey.KeepOn();
-                        SmallScaleKey.TurnOff();
-                    }
-                    else
-                    {
-                        BigScaleKey.TurnOff();
-                        SmallScaleKey.KeepOn();
-                    }
+                    OpenGraphMenu();
                 }
             }
         }
@@ -447,6 +467,25 @@ public class MenuControl : MonoBehaviour
                 {
 
                 }
+                else if (currentPointer.currentLetter == "Functions")
+                {
+                    //already on this page
+                }
+                else if (currentPointer.currentLetter == "Vector Fields")
+                {
+                    // Commit the bounds boxes before the graph page goes away. graphOpen is still
+                    // true here, which is the flag StoreStaticVariables() checks.
+                    try
+                    {
+                        StoreStaticVariables();
+                    }
+                    catch (FormatException)
+                    {
+                        // A bounds box the user tapped and never refilled. Losing that edit beats
+                        // throwing halfway through the menu swap.
+                    }
+                    OpenVectorFieldMenu();
+                }
                 else
                 {
                     if (changingFunction)
@@ -469,7 +508,27 @@ public class MenuControl : MonoBehaviour
             if (inputs.RightMainTriggerUp && pressedKey != null && pressedKey.keyName != "color")
             {
                 pressedKey.MakeSmaller();
-                if (pressedKey.keyName == "Enter")
+                if (pressedKey.keyName == "Enter" && vectorOpen)
+                {
+                    // Draw first, close second, both inside the try. CloseMenu() destroys the menu
+                    // and errorText is a component on it, so closing first would write a bad
+                    // expression's message to a destroyed label — no error, no field, nothing on
+                    // screen. DrawVectorField destroys the half-built field and rethrows before it
+                    // sends anything over the wire, so a failed Enter leaves no debris either.
+                    //
+                    // The three strings are deliberately NOT cleared: they are static, so reopening
+                    // the page shows what the user typed and they can iterate. Clear empties them.
+                    try
+                    {
+                        drawLine.DrawVectorField(xFunctionString, yFunctionString, zFunctionString);
+                        CloseMenu();
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        errorText.SetText(e.Message);
+                    }
+                }
+                else if (pressedKey.keyName == "Enter" && graphOpen)
                 {
                     bool parsingSuccessful = true;
                     try
@@ -526,6 +585,22 @@ public class MenuControl : MonoBehaviour
                     {
                         passthrough.Toggle();
                     }
+                    CloseMenu();
+                }
+                else if (pressedKey.keyName == "Re-align")
+                {
+                    // Student-facing retry for a localization that failed the first time — a
+                    // badly mapped room or bad lighting can produce a false negative even when
+                    // you are standing next to the teacher. Instant when the anchor is still
+                    // bound. Also on ButtonA (ClassroomAnchor.ReadReAlignInput).
+                    ClassroomAnchor.EnsureInstance().ReAlign();
+                    CloseMenu();
+                }
+                else if (pressedKey.keyName == "Place Room")
+                {
+                    // Teacher only. Several seconds of cloud round trip, so it lives on a
+                    // deliberate menu key rather than on the recenter click.
+                    ClassroomAnchor.EnsureInstance().PlaceClassroomHere();
                     CloseMenu();
                 }
                 else if (pressedKey.keyName == "Delete All")
@@ -616,6 +691,132 @@ public class MenuControl : MonoBehaviour
         SceneManager.SetActive(true);
         RightDot.SetActive(true);
         LeftDot.SetActive(true);
+        // Owned here rather than left to whichever caller remembers. With three pages instead of
+        // two, one forgotten assignment is a menu that thinks it is still open. Must stay after
+        // StoreStaticVariables(), which reads graphOpen.
+        graphOpen = false;
+        vectorOpen = false;
+    }
+
+    // Both open methods deliberately do not touch pointer, currentPointer, SceneManager, RightDot
+    // or LeftDot: every caller is already inside an open menu, so OpenMenu1()/OpenMenu2() have put
+    // those in the right state. A path that opened a keyboard page from nothing would have to do
+    // those five lines itself.
+    public void OpenGraphMenu()
+    {
+        Destroy(currentMenu);
+        float distance = 1.3f;
+        currentMenu = Instantiate(GraphMenu, myCam.position + distance*myCam.forward.normalized, Quaternion.identity);
+        currentMenu.transform.rotation = myCam.rotation;
+        currentMenu.transform.position += -.7f * currentMenu.transform.right;
+        functionText = currentMenu.transform.GetChild(0).GetChild(1).GetComponent<TextMeshPro>();
+        errorText = currentMenu.transform.GetChild(0).GetChild(8).GetComponent<TextMeshPro>();
+        incrementKeys = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).gameObject;
+        scaleSizeKeys = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).gameObject;
+        xMinText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(7).GetComponent<TextMeshPro>();
+        xMaxText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(8).GetComponent<TextMeshPro>();
+        yMinText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(9).GetComponent<TextMeshPro>();
+        yMaxText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(10).GetComponent<TextMeshPro>();
+        zStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(1).GetComponent<TextMeshPro>();
+        xStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(3).GetComponent<TextMeshPro>();
+        yStepText = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(5).GetComponent<TextMeshPro>();
+        FunctionKey = currentMenu.transform.GetChild(0).GetChild(0).GetComponent<keyInfo>();
+        XMinKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(2).GetComponent<keyInfo>();
+        XMaxKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(3).GetComponent<keyInfo>();
+        YMinKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(5).GetComponent<keyInfo>();
+        YMaxKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(6).GetComponent<keyInfo>();
+        ZScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(11).GetComponent<keyInfo>();
+        ZStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(0).GetComponent<keyInfo>();
+        XStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(2).GetComponent<keyInfo>();
+        YStepKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(13).GetChild(4).GetComponent<keyInfo>();
+        BigScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).GetChild(1).GetComponent<keyInfo>();
+        SmallScaleKey = currentMenu.transform.GetChild(0).GetChild(9).GetChild(14).GetChild(0).GetComponent<keyInfo>();
+        FunctionKey.KeepOn();
+        changingFunction = true;
+        functionText.SetText(functionString);
+        xMinText.SetText(xMin.ToString());
+        xMaxText.SetText(xMax.ToString());
+        yMinText.SetText(yMin.ToString());
+        yMaxText.SetText(yMax.ToString());
+        zStepText.SetText(zStepNum.ToString());
+        xStepText.SetText(xStepNum.ToString());
+        yStepText.SetText(yStepNum.ToString());
+
+        graphOpen = true;
+        if (autoScaleZ)
+        {
+            ZScaleKey.KeepOn();
+            incrementKeys.SetActive(false);
+            scaleSizeKeys.SetActive(true);
+        }
+        else
+        {
+            ZScaleKey.TurnOff();
+            incrementKeys.SetActive(true);
+            scaleSizeKeys.SetActive(false);
+        }
+        if (bigScale)
+        {
+            BigScaleKey.KeepOn();
+            SmallScaleKey.TurnOff();
+        }
+        else
+        {
+            BigScaleKey.TurnOff();
+            SmallScaleKey.KeepOn();
+        }
+
+        vectorOpen = false;
+        // "You are here" indicator. alwaysOn: 1 makes ChangeToOnMaterial() a no-op and
+        // keyInfo.Start() never repaints the renderer, so without this the key looks dead.
+        currentMenu.transform.GetChild(0).Find("Functions").GetComponent<keyInfo>().KeepOn();
+        ClearPointerState();
+    }
+
+    public void OpenVectorFieldMenu()
+    {
+        Destroy(currentMenu);
+        float distance = 1.3f;
+        currentMenu = Instantiate(VectorFieldMenu, myCam.position + distance * myCam.forward.normalized, Quaternion.identity);
+        currentMenu.transform.rotation = myCam.rotation;
+        currentMenu.transform.position += -.7f * currentMenu.transform.right;
+
+        Transform background = currentMenu.transform.GetChild(0);
+        xFunctionText = background.Find("Equation x").GetComponent<TextMeshPro>();
+        yFunctionText = background.Find("Equation y").GetComponent<TextMeshPro>();
+        zFunctionText = background.Find("Equation z").GetComponent<TextMeshPro>();
+        errorText = background.Find("Error Message").GetComponent<TextMeshPro>();
+        XFunctionKey = background.Find("Function x").GetComponent<keyInfo>();
+        YFunctionKey = background.Find("Function y").GetComponent<keyInfo>();
+        ZFunctionKey = background.Find("Function z").GetComponent<keyInfo>();
+
+        //"you are here" indicator — the GameObject is "Vector Field", the keyName is "Vector Fields"
+        background.Find("Vector Field").GetComponent<keyInfo>().KeepOn();
+
+        xFunctionText.SetText(xFunctionString);
+        yFunctionText.SetText(yFunctionString);
+        zFunctionText.SetText(zFunctionString);
+        errorText.SetText("");
+
+        SelectFieldComponent(0);
+
+        vectorOpen = true;
+        graphOpen = false;
+        ClearPointerState();
+    }
+
+    // The pointer is physically inside the key that was just pressed, Destroy is deferred to end of
+    // frame, and the replacement key sits at the identical local position — so the pointer never
+    // leaves a key volume and currentLetter can carry the old page's key into the new one.
+    // pointerControl.OnTriggerStay re-arms currentLetter as soon as it is "", so nothing is lost.
+    private void ClearPointerState()
+    {
+        pressedKey = null;
+        if (currentPointer != null)
+        {
+            currentPointer.currentKey = null;
+            currentPointer.currentLetter = "";
+        }
     }
 
     public void OpenMenu2()
@@ -669,6 +870,61 @@ public class MenuControl : MonoBehaviour
         ZStepKey.TurnOff();
         XStepKey.TurnOff();
         YStepKey.TurnOff();
+    }
+
+    // The vector page's three equation boxes behave identically; only which one is selected
+    // differs. Safe to call from OpenVectorFieldMenu because it runs between Instantiate and the
+    // clone's Start() — see vectorFieldUpdates2.md 12.7 before moving it.
+    private void SelectFieldComponent(int which)
+    {
+        changingFieldComponent = which;
+        XFunctionKey.TurnOff();
+        YFunctionKey.TurnOff();
+        ZFunctionKey.TurnOff();
+        if (which == 0)
+        {
+            XFunctionKey.KeepOn();
+        }
+        else if (which == 1)
+        {
+            YFunctionKey.KeepOn();
+        }
+        else
+        {
+            ZFunctionKey.KeepOn();
+        }
+    }
+
+    private string CurrentFieldString()
+    {
+        if (changingFieldComponent == 0)
+        {
+            return xFunctionString;
+        }
+        if (changingFieldComponent == 1)
+        {
+            return yFunctionString;
+        }
+        return zFunctionString;
+    }
+
+    private void SetCurrentFieldString(string newString)
+    {
+        if (changingFieldComponent == 0)
+        {
+            xFunctionString = newString;
+            xFunctionText.SetText(newString);
+        }
+        else if (changingFieldComponent == 1)
+        {
+            yFunctionString = newString;
+            yFunctionText.SetText(newString);
+        }
+        else
+        {
+            zFunctionString = newString;
+            zFunctionText.SetText(newString);
+        }
     }
 
     private void StoreStaticVariables()

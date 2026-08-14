@@ -10,6 +10,7 @@ TagManager:
   - Graph
   - Axes
   - Line
+  - VectorField
   layers:
   - Default
   - TransparentFX
