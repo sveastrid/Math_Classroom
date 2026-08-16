@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Xml.Schema;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UIElements;
 
 public class LineDrawer : MonoBehaviour
@@ -23,7 +24,20 @@ public class LineDrawer : MonoBehaviour
     public GameObject myNetworkDrawings;
     public float minPointDistance = .1f;
     public int colorNumber = 4;
-    public Transform myCam;
+
+    // XRRig, not the camera -- despite what this field used to be called. Two things come from
+    // here and only from here: the floor (XROrigin is in floor tracking mode, so rig.y IS this
+    // client's floor, and AlignRigToAnchor replaces it with the teacher's floor for a colocated
+    // user) and a last-resort forward. See SpawnCenter().
+    [FormerlySerializedAs("myCam")]
+    public Transform rig;
+
+    // Main Camera. The live head pose -- the only transform in the rig that tracks a user who
+    // walks rather than flies. Left empty in the Inspector and resolved from Camera.main in
+    // Start(), the same way CameraController2, PlayerControls, PassthroughController and
+    // ColocationProbe all resolve it.
+    public Transform head;
+
     public GameObject graph;
     public GameObject graphAxes;
     public GameObject sphericalAxes;
@@ -58,6 +72,11 @@ public class LineDrawer : MonoBehaviour
     {
         rightLinePoints = new List<Vector3>();
         leftLinePoints = new List<Vector3>();
+
+        if (head == null && Camera.main != null)
+        {
+            head = Camera.main.transform;
+        }
     }
 
     // Update is called once per frame
@@ -181,7 +200,24 @@ public class LineDrawer : MonoBehaviour
             if (inputs.ButtonBDown && Drawings.childCount > 0)
             {
                 GameObject lastLine = Drawings.GetChild(Drawings.childCount - 1).gameObject;
-                netLineDraw.RemoveNetworkLine(lastLine.GetComponent<LineControl>().pairedNetLineId);
+                LineControl control = lastLine.GetComponent<LineControl>();
+                ulong netId = control != null ? control.pairedNetLineId : 0;
+
+                if (netId != 0)
+                {
+                    netLineDraw.RemoveNetworkLine(netId);
+                }
+                else
+                {
+                    // 0 is the default, so this drawing's twin was never stamped by
+                    // NetLineControl.Start(). RemoveNetworkLine resolves nothing and says nothing,
+                    // leaving a copy on every other client that nobody can ever delete.
+                    Debug.LogWarning("Deleted an unpaired drawing - its networked copy may be orphaned.");
+                }
+
+                // Before the Destroy. The pairing queue is positional, so a destroyed object left
+                // sitting in it shifts every later local/network pairing by one, permanently.
+                ForgetUnpairedLine(lastLine);
                 Destroy(lastLine);
             }
             currentAction = "listening";
@@ -220,29 +256,16 @@ public class LineDrawer : MonoBehaviour
             if (inputs.RightGripDown && rightGrabber.lineHit)
             {
                 myNetworkDrawings.SetActive(false);
-                foreach (GameObject line in rightGrabber.lines)
-                {
-                    line.transform.SetParent(rightGrabber.transform);
-                }
+                GrabHeld(rightGrabber);
             }
 
-            if (inputs.RightGripUp && rightGrabber.lineHit)
+            // Deliberately not gated on lineHit any more. A drawing destroyed while it is held
+            // clears lineHit, and that used to strand currentAction in "grabbingRH" for the rest
+            // of the session -- which is indistinguishable from a freeze, because drawing, the
+            // menus, the B button and re-align are all gated on "listening".
+            if (inputs.RightGripUp)
             {
-                ulong[] networkLineIds = new ulong[rightGrabber.lines.Count];
-                Vector3[] positions = new Vector3[rightGrabber.lines.Count];
-                Quaternion[] rotations = new Quaternion[rightGrabber.lines.Count];
-                Vector3[] scales = new Vector3[rightGrabber.lines.Count];
-                int i = 0;
-                foreach (GameObject line in rightGrabber.lines)
-                {
-                    line.transform.SetParent(Drawings);
-                    networkLineIds[i] = rightGrabber.lines[i].GetComponent<LineControl>().pairedNetLineId;
-                    positions[i] = rightGrabber.lines[i].transform.position;
-                    rotations[i] = rightGrabber.lines[i].transform.rotation;
-                    scales[i] = rightGrabber.lines[i].transform.localScale;
-                    i++;
-                }
-                netLineDraw.MoveNetworkLines(networkLineIds, positions, rotations, scales);
+                ReleaseHeld(rightGrabber);
                 currentAction = "listening";
             }
         }
@@ -251,28 +274,11 @@ public class LineDrawer : MonoBehaviour
             if (inputs.LeftGripDown && leftGrabber.lineHit)
             {
                 myNetworkDrawings.SetActive(false);
-                foreach (GameObject line in leftGrabber.lines)
-                {
-                    line.transform.SetParent(leftGrabber.transform);
-                }
+                GrabHeld(leftGrabber);
             }
-            if (inputs.LeftGripUp && leftGrabber.lineHit)
+            if (inputs.LeftGripUp)
             {
-                ulong[] networkLineIds = new ulong[leftGrabber.lines.Count];
-                Vector3[] positions = new Vector3[leftGrabber.lines.Count];
-                Quaternion[] rotations = new Quaternion[leftGrabber.lines.Count];
-                Vector3[] scales = new Vector3[leftGrabber.lines.Count];
-                int i = 0;
-                foreach (GameObject line in leftGrabber.lines)
-                {
-                    line.transform.SetParent(Drawings);
-                    networkLineIds[i] = leftGrabber.lines[i].GetComponent<LineControl>().pairedNetLineId;
-                    positions[i] = leftGrabber.lines[i].transform.position;
-                    rotations[i] = leftGrabber.lines[i].transform.rotation;
-                    scales[i] = leftGrabber.lines[i].transform.localScale;
-                    i++;
-                }
-                netLineDraw.MoveNetworkLines(networkLineIds, positions, rotations, scales);
+                ReleaseHeld(leftGrabber);
                 currentAction = "listening";
             }
         }
@@ -330,6 +336,82 @@ public class LineDrawer : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Parents everything the grabber is touching onto the controller. Destroyed entries are swept
+    /// first: a drawing can be deleted while it is still inside the trigger, and Unity does not
+    /// fire OnTriggerExit for it.
+    /// </summary>
+    private void GrabHeld(GrabControl grabber)
+    {
+        grabber.PruneDestroyed();
+        for (int i = 0; i < grabber.lines.Count; i++)
+        {
+            grabber.lines[i].transform.SetParent(grabber.transform);
+        }
+    }
+
+    /// <summary>
+    /// Hands everything the grabber is holding back to Drawings and pushes the new poses out.
+    /// Must never throw: it is the only route back to "listening" from a grab.
+    /// </summary>
+    private void ReleaseHeld(GrabControl grabber)
+    {
+        grabber.PruneDestroyed();
+        int count = grabber.lines.Count;
+
+        ulong[] networkLineIds = new ulong[count];
+        Vector3[] positions = new Vector3[count];
+        Quaternion[] rotations = new Quaternion[count];
+        Vector3[] scales = new Vector3[count];
+        bool anyPaired = false;
+
+        for (int i = 0; i < count; i++)
+        {
+            Transform line = grabber.lines[i].transform;
+            line.SetParent(Drawings);
+
+            LineControl control = grabber.lines[i].GetComponent<LineControl>();
+            networkLineIds[i] = control != null ? control.pairedNetLineId : 0;
+            anyPaired |= networkLineIds[i] != 0;
+
+            positions[i] = line.position;
+            rotations[i] = line.rotation;
+            scales[i] = line.localScale;
+        }
+
+        if (count > 0)
+        {
+            netLineDraw.MoveNetworkLines(networkLineIds, positions, rotations, scales);
+        }
+
+        // The container was hidden on grip down and is normally re-shown when the server echoes a
+        // transform back through NetLineControl.SyncTransformsClientRpc. With nothing paired left
+        // to echo -- everything we were holding got deleted -- that never arrives, and the user's
+        // own drawings would stay invisible to them for the rest of the session.
+        if (!anyPaired && myNetworkDrawings != null)
+        {
+            myNetworkDrawings.SetActive(true);
+        }
+    }
+
+    /// <summary>
+    /// Drops one object out of the UnpairedLines queue, and any already-destroyed entries with it.
+    /// Queue has no removal, so this rebuilds it; it is normally empty or one deep, because a twin
+    /// spawns within a frame or two of its local copy.
+    /// </summary>
+    private void ForgetUnpairedLine(GameObject line)
+    {
+        int count = UnpairedLines.Count;
+        for (int i = 0; i < count; i++)
+        {
+            GameObject queued = UnpairedLines.Dequeue();
+            if (queued != null && queued != line)
+            {
+                UnpairedLines.Enqueue(queued);
+            }
+        }
+    }
+
     private void makeNewLine(Vector3 startPos, bool rightHand)
     {
         GameObject NewLine = Instantiate(Line, startPos - Drawings.position, Quaternion.identity);
@@ -359,9 +441,65 @@ public class LineDrawer : MonoBehaviour
         UnpairedLines.Clear();
     }
 
+    // Where a menu-spawned object lands: this far in front of the user, this far above the floor.
+    // Both numbers were literals repeated at six call sites and are unchanged (1f and .5f); they
+    // are up here so there is one place to tune them and one place to read them.
+    public float SpawnDistance = 1f;
+    public float SpawnHeightAboveFloor = .5f;
+
+    /// <summary>
+    /// The point a menu-spawned object -- graph, axes, spherical axes, plane, vector field -- is
+    /// centred on: SpawnDistance metres in front of where the user is standing RIGHT NOW, and
+    /// SpawnHeightAboveFloor above the floor.
+    ///
+    /// The horizontal part comes from the head and the vertical part from the rig, and that split
+    /// is the whole reason this method exists:
+    ///
+    ///   * head.position is the only transform here that tracks a user who WALKS. XRRig is placed
+    ///     once, by RecenterToSeat or AlignRigToAnchor, and then holds still while its owner
+    ///     crosses the room -- which is why this used to drop everything back at the user's seat.
+    ///     A colocated user has no locomotion at all, so for them the rig NEVER follows.
+    ///
+    ///   * rig.position.y is this client's floor (XROrigin floor tracking mode; AlignRigToAnchor
+    ///     swaps in the teacher's floor for a colocated user), so taking y from the rig keeps
+    ///     every graph at exactly the height it has always had. Taking y from the head instead
+    ///     would put a 1.2 m box between 1.5 m and 2.7 m -- above the user and into the ceiling.
+    ///
+    /// The direction is the head's forward, FLATTENED. Gaze pitch must not travel: pressing Enter
+    /// while looking down at the keyboard is the normal posture, and an unflattened forward buries
+    /// the graph in the floor. Flattening also drops any pitch the M/N debug tilt has put on the
+    /// rig, which the old code passed straight through.
+    ///
+    /// The degenerate-direction ladder is the one AlignRigToAnchor already uses for the same
+    /// reason (CameraController2.AlignRigToAnchor): a vector that is straight up or straight down
+    /// has no yaw to read.
+    /// </summary>
+    private Vector3 SpawnCenter()
+    {
+        // Degrades to the old behaviour -- objects at the rig -- rather than throwing inside a
+        // menu callback, where an exception leaves the menu open and the drawing half-made.
+        Transform from = head != null ? head : rig;
+
+        Vector3 flat = from.forward;
+        flat.y = 0f;
+        if (flat.sqrMagnitude < 0.0001f)
+        {
+            // Looking straight up or straight down -- the head's own up vector is horizontal there.
+            flat = from.up;
+            flat.y = 0f;
+        }
+        if (flat.sqrMagnitude < 0.0001f)
+        {
+            flat = Vector3.forward;
+        }
+
+        Vector3 feet = new Vector3(from.position.x, rig.position.y, from.position.z);
+        return feet + flat.normalized * SpawnDistance + Vector3.up * SpawnHeightAboveFloor;
+    }
+
     public void DrawFunction(string function, int xmin, int xmax, int ymin, int ymax,  float xIncrement, float yIncrement, float zIncrement, bool zScale, bool bigScale)
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        Vector3 center = SpawnCenter();
         GameObject NewGraph = Instantiate(graph, Vector3.zero, Quaternion.identity);
         NewGraph.transform.SetParent(Drawings);
         try
@@ -404,7 +542,7 @@ public class LineDrawer : MonoBehaviour
 
     public void DrawVectorField(string fx, string fy, string fz)
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        Vector3 center = SpawnCenter();
         GameObject NewField = Instantiate(vectorField, Vector3.zero, Quaternion.identity);
         NewField.transform.SetParent(Drawings);
         try
@@ -462,7 +600,6 @@ public class LineDrawer : MonoBehaviour
 
     public void DrawLocalGraphAxes(float x1, float x2, float y1, float y2, float z1, float z2, bool scaleZ, float zIncrement, float xIncrement, float yIncrement, Transform parent, bool bigScale)
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
         GameObject NewAxes = Instantiate(graphAxes, Vector3.zero, Quaternion.identity);
         NewAxes.transform.SetParent(parent);
         UnpairedLines.Enqueue(NewAxes);
@@ -482,12 +619,15 @@ public class LineDrawer : MonoBehaviour
             NewAxes.GetComponent<GraphAxisControl>().SetAxes(x1, x2, y1, y2, z1, z2, xIncrement, yIncrement, zIncrement);
         }
         
-        NewAxes.transform.position += center;
+        // The axes sit exactly on their parent, which DrawFunction and DrawVectorField have both
+        // already moved to the spawn centre. Read it back off the parent rather than calling
+        // SpawnCenter() a second time: two calls in the same frame agree only by luck.
+        NewAxes.transform.position = parent.position;
     }
 
     public void DrawGraphAxes()
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        Vector3 center = SpawnCenter();
         GameObject NewAxes = Instantiate(graphAxes, Vector3.zero, Quaternion.identity);
         NewAxes.transform.SetParent(Drawings);
         UnpairedLines.Enqueue(NewAxes);
@@ -499,7 +639,7 @@ public class LineDrawer : MonoBehaviour
 
     public void DrawSpherical()
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        Vector3 center = SpawnCenter();
         GameObject NewSphericalAxes = Instantiate(sphericalAxes, Vector3.zero, Quaternion.identity);
         NewSphericalAxes.transform.SetParent(Drawings);
         UnpairedLines.Enqueue(NewSphericalAxes);
@@ -522,7 +662,7 @@ public class LineDrawer : MonoBehaviour
 
     public void MakePlane()
     {
-        Vector3 center = myCam.position + myCam.forward.normalized * 1f + myCam.up.normalized * .5f;
+        Vector3 center = SpawnCenter();
         GameObject NewPlane = Instantiate(plane, Vector3.zero, Quaternion.identity);
         NewPlane.transform.SetParent(Drawings);
         UnpairedLines.Enqueue(NewPlane);

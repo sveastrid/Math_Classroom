@@ -12,11 +12,42 @@ public class NetLineControl : NetworkBehaviour
     // Start is called before the first frame update
     void Start()
     {
-        if (IsOwner)
+        if (!IsOwner)
         {
-            myLocalLine = GameObject.Find("Scene Two Manager").GetComponent<LineDrawer>().UnpairedLines.Dequeue().transform;
-            myLocalLine.GetComponent<LineControl>().pairedNetLineId = this.GetComponent<NetworkObject>().NetworkObjectId;
+            return;
         }
+
+        GameObject manager = GameObject.Find("Scene Two Manager");
+        LineDrawer drawer = manager != null ? manager.GetComponent<LineDrawer>() : null;
+        if (drawer == null)
+        {
+            return;
+        }
+
+        // Skip destroyed heads rather than pairing against them, and give up quietly on an empty
+        // queue. The B button can delete a local copy before its twin has spawned, and both a bare
+        // Dequeue() on an empty queue and a .transform on a destroyed object throw from inside a
+        // Netcode spawn callback -- which leaves this twin unpaired *and* every later one shifted.
+        while (drawer.UnpairedLines.Count > 0)
+        {
+            GameObject candidate = drawer.UnpairedLines.Dequeue();
+            if (candidate == null)
+            {
+                continue;
+            }
+
+            LineControl control = candidate.GetComponent<LineControl>();
+            if (control == null)
+            {
+                continue;
+            }
+
+            myLocalLine = candidate.transform;
+            control.pairedNetLineId = this.GetComponent<NetworkObject>().NetworkObjectId;
+            return;
+        }
+
+        Debug.LogWarning("Networked drawing spawned with no local copy waiting to pair with it.");
     }
 
     // Update is called once per frame
@@ -48,7 +79,10 @@ public class NetLineControl : NetworkBehaviour
         networkRenderer.positionCount = positions.Length;
         networkRenderer.startWidth = lineWidth;
         networkRenderer.SetPositions(positions);
-        this.transform.parent.gameObject.SetActive(true);
+        if (this.transform.parent != null)
+        {
+            this.transform.parent.gameObject.SetActive(true);
+        }
         SyncLinePointsClientRpc(positions, lineWidth, this.GetComponent<NetworkObject>().NetworkObjectId);
     }
 
@@ -84,7 +118,7 @@ public class NetLineControl : NetworkBehaviour
         this.transform.position = pos;
         this.transform.rotation = rot;
         this.transform.localScale = scale;
-        if (IsOwner)
+        if (IsOwner && this.transform.parent != null)
         {
             this.transform.parent.gameObject.SetActive(true);
         }

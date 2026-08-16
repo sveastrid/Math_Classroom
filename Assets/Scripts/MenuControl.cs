@@ -319,7 +319,14 @@ public class MenuControl : MonoBehaviour
                 {
                     if (changingFunction)
                     {
-                        if (functionString.Length > 0)
+                        // The plus-minus root is two characters that only mean anything together,
+                        // so it comes off in one press rather than leaving a bare "+/-" behind.
+                        if (functionString.EndsWith(FunctionRenderer.PmSqrtToken, StringComparison.Ordinal))
+                        {
+                            functionString = functionString.Substring(0, functionString.Length - FunctionRenderer.PmSqrtToken.Length);
+                            functionText.SetText(functionString);
+                        }
+                        else if (functionString.Length > 0)
                         {
                             functionString = functionString.Remove(functionString.Length - 1);
                             functionText.SetText(functionString);
@@ -485,6 +492,21 @@ public class MenuControl : MonoBehaviour
                         // throwing halfway through the menu swap.
                     }
                     OpenVectorFieldMenu();
+                }
+                else if (currentPointer.currentLetter == "pmsqrt")
+                {
+                    // The key's keyName is not the token it types -- every other character key on
+                    // this page works because its keyName IS the parser token, which is exactly why
+                    // this one needs a case of its own instead of the catch-all below.
+                    //
+                    // Only into the equation. A plus-minus root in an integer bounds box would sail
+                    // past here and come back as "Bounds and step size must be integers." on Enter,
+                    // which says nothing about what the user actually did wrong.
+                    if (changingFunction)
+                    {
+                        functionString += FunctionRenderer.PmSqrtToken;
+                        functionText.SetText(functionString);
+                    }
                 }
                 else
                 {

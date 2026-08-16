@@ -52,114 +52,151 @@ public class NetworkLineDrawer : NetworkBehaviour
     [ServerRpc(RequireOwnership = false)]
     private void LateSyncLinePointsServerRpc(ServerRpcParams rpcParams = default)
     {
+        ulong joiningClientId = rpcParams.Receive.SenderClientId;
         GameObject[] allDrawings = GameObject.FindGameObjectsWithTag("Drawings");
         foreach (GameObject networkDrawings in allDrawings)
         {
             for (int i = 0; i < networkDrawings.transform.childCount; i++)
             {
                 Transform nextDrawing = networkDrawings.transform.GetChild(i);
-                if (nextDrawing.tag == "Graph")
-                {
-                    FunctionRenderer functionDraw = nextDrawing.GetComponent<FunctionRenderer>();
-                    int xmax = functionDraw.xmax;
-                    int ymax = functionDraw.ymax;
-                    int xmin = functionDraw.xmin;
-                    int ymin = functionDraw.ymin;
-                    string function = functionDraw.function;
-                    bool scaleZ = functionDraw.scaleZ;
-                    float zIncrement = functionDraw.zIncrement;
-                    float xIncrement = functionDraw.xStep;
-                    float yIncrement = functionDraw.yStep;
-                    bool bigScale = functionDraw.bigBox;
 
-                    LateSyncGraphClientRpc(nextDrawing.GetComponent<NetworkObject>().NetworkObjectId, function, xmin, xmax, ymin, ymax, xIncrement, yIncrement, zIncrement, scaleZ, bigScale, new ClientRpcParams
-                    {
-                        Send = new ClientRpcSendParams
-                        {
-                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                        }
-                    });
-
-                    GraphAxisControl graphControl = nextDrawing.transform.GetChild(0).GetComponent<GraphAxisControl>();
-                    float xmin2 = graphControl.axesXMin;
-                    float xmax2 = graphControl.axesXMax;
-                    float ymin2 = graphControl.axesYMin;
-                    float ymax2 = graphControl.axesYMax;
-                    float zmin2 = graphControl.axesZMin;
-                    float zmax2 = graphControl.axesZMax;
-                    float zIncrement2 = graphControl.zIncrement;
-                    float xIncrement2 = graphControl.xIncrement;
-                    float yIncrement2 = graphControl.yIncrement;
-                    LateSyncAxesClientRpc(nextDrawing.transform.GetChild(0).GetComponent<NetworkObject>().NetworkObjectId, xmin2, xmax2, ymin2, ymax2, zmin2, zmax2, xIncrement2, yIncrement2, zIncrement2, scaleZ, bigScale, new ClientRpcParams
-                    {
-                        Send = new ClientRpcSendParams
-                        {
-                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                        }
-                    });
-                }
-                else if (nextDrawing.tag == "Axes")
+                // One drawing per try. This was a single unprotected walk, so anything that threw
+                // escaped the whole ServerRpc and every drawing *after* it was never replayed --
+                // the late joiner silently got half a room, with nothing in the log to say which
+                // half or why. One bad object should cost one object, loudly.
+                try
                 {
-                    GraphAxisControl graphControl = nextDrawing.GetComponent<GraphAxisControl>();
-                    float xmin = graphControl.axesXMin;
-                    float xmax = graphControl.axesXMax;
-                    float ymin = graphControl.axesYMin;
-                    float ymax = graphControl.axesYMax;
-                    float zmin = graphControl.axesZMin;
-                    float zmax = graphControl.axesZMax;
-                    float zIncrement = graphControl.zIncrement;
-                    float xIncrement = graphControl.xIncrement;
-                    float yIncrement = graphControl.yIncrement;
-                    LateSyncAxesClientRpc(nextDrawing.GetComponent<NetworkObject>().NetworkObjectId, xmin, xmax, ymin, ymax, zmin, zmax, xIncrement, yIncrement, zIncrement, true, false, new ClientRpcParams
-                    {
-                        Send = new ClientRpcSendParams
-                        {
-                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                        }
-                    });
+                    LateSyncOneDrawing(nextDrawing, joiningClientId);
                 }
-                else if (nextDrawing.tag == "VectorField")
+                catch (System.Exception e)
                 {
-                    VectorFieldRenderer field = nextDrawing.GetComponent<VectorFieldRenderer>();
-                    LateSyncVectorFieldClientRpc(nextDrawing.GetComponent<NetworkObject>().NetworkObjectId, field.fx, field.fy, field.fz, field.min, field.max, field.stride, field.unitsPerGraphUnit, field.lengthScale, new ClientRpcParams
-                    {
-                        Send = new ClientRpcSendParams
-                        {
-                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                        }
-                    });
-
-                    // The field's axes, exactly as the "Graph" branch replays a graph's axes above —
-                    // except that they are not child 0 here, see FindAxesChild.
-                    Transform fieldAxesTransform = FindAxesChild(nextDrawing);
-                    if (fieldAxesTransform != null)
-                    {
-                        GraphAxisControl fieldAxes = fieldAxesTransform.GetComponent<GraphAxisControl>();
-                        LateSyncAxesClientRpc(fieldAxesTransform.GetComponent<NetworkObject>().NetworkObjectId, fieldAxes.axesXMin, fieldAxes.axesXMax, fieldAxes.axesYMin, fieldAxes.axesYMax, fieldAxes.axesZMin, fieldAxes.axesZMax, fieldAxes.xIncrement, fieldAxes.yIncrement, fieldAxes.zIncrement, true, false, new ClientRpcParams
-                        {
-                            Send = new ClientRpcSendParams
-                            {
-                                TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                            }
-                        });
-                    }
+                    Debug.LogError("Late sync skipped " + nextDrawing.name + ": " + e.Message);
                 }
-                else
-                {
-                    PipeRenderer lineDraw = networkDrawings.transform.GetChild(i).GetComponent<PipeRenderer>();
-                    Vector3[] positions = new Vector3[lineDraw.positionCount];
-                    lineDraw.GetPositions(ref positions);
-                    int materialNum = lineDraw.GetComponent<NetLineControl>().MaterialNumber;
-                    LateSyncLinePointsClientRpc(networkDrawings.transform.GetChild(i).GetComponent<NetworkObject>().NetworkObjectId, materialNum, positions, lineDraw.startWidth, new ClientRpcParams
-                    {
-                        Send = new ClientRpcSendParams
-                        {
-                            TargetClientIds = new[] { rpcParams.Receive.SenderClientId }
-                        }
-                    });
-                }
-                
             }
+        }
+    }
+
+    /// <summary>
+    /// Replays one networked drawing to one joining client. Dispatch is by tag, matching the tag
+    /// list in CLAUDE.md: a new networked drawing type needs a tag *and* a branch here.
+    /// </summary>
+    private void LateSyncOneDrawing(Transform nextDrawing, ulong joiningClientId)
+    {
+        NetworkObject netObj = nextDrawing.GetComponent<NetworkObject>();
+        if (netObj == null)
+        {
+            return;
+        }
+
+        ClientRpcParams toJoiner = new ClientRpcParams
+        {
+            Send = new ClientRpcSendParams
+            {
+                TargetClientIds = new[] { joiningClientId }
+            }
+        };
+
+        if (nextDrawing.tag == "Graph")
+        {
+            FunctionRenderer functionDraw = nextDrawing.GetComponent<FunctionRenderer>();
+            bool scaleZ = functionDraw.scaleZ;
+            bool bigScale = functionDraw.bigBox;
+
+            LateSyncGraphClientRpc(netObj.NetworkObjectId, functionDraw.function, functionDraw.xmin, functionDraw.xmax, functionDraw.ymin, functionDraw.ymax, functionDraw.xStep, functionDraw.yStep, functionDraw.zIncrement, scaleZ, bigScale, toJoiner);
+
+            // FindAxesChild rather than GetChild(0). Netcode deparents a child NetworkObject to
+            // the scene root *synchronously* when its parent despawns, while the parent's Destroy
+            // waits for end of frame -- so a client joining in the same frame as a graph delete
+            // used to find a graph with no children at all and throw out of the entire replay.
+            LateSyncAxesChild(nextDrawing, scaleZ, bigScale, toJoiner);
+        }
+        else if (nextDrawing.tag == "Axes")
+        {
+            LateSyncAxes(nextDrawing, true, false, toJoiner);
+        }
+        else if (nextDrawing.tag == "VectorField")
+        {
+            VectorFieldRenderer field = nextDrawing.GetComponent<VectorFieldRenderer>();
+            LateSyncVectorFieldClientRpc(netObj.NetworkObjectId, field.fx, field.fy, field.fz, field.min, field.max, field.stride, field.unitsPerGraphUnit, field.lengthScale, toJoiner);
+
+            // The field's axes, exactly as the "Graph" branch replays a graph's above.
+            LateSyncAxesChild(nextDrawing, true, false, toJoiner);
+        }
+        else if (nextDrawing.GetComponent<PipeRenderer>() != null)
+        {
+            PipeRenderer lineDraw = nextDrawing.GetComponent<PipeRenderer>();
+            Vector3[] positions = new Vector3[lineDraw.positionCount];
+            lineDraw.GetPositions(ref positions);
+            NetLineControl control = lineDraw.GetComponent<NetLineControl>();
+            int materialNum = control != null ? control.MaterialNumber : 0;
+            LateSyncLinePointsClientRpc(netObj.NetworkObjectId, materialNum, positions, lineDraw.startWidth, toJoiner);
+        }
+        else
+        {
+            // A plane: tagged "Line", so it matches none of the branches above, and it has no
+            // PipeRenderer to read a point list off. There is no geometry to rebuild -- a plane is
+            // only a pose -- but the old code fell into the line branch and dereferenced that null
+            // PipeRenderer, which is why a room containing a plane replayed nothing after it.
+            LateSyncTransformClientRpc(netObj.NetworkObjectId, nextDrawing.position, nextDrawing.rotation, nextDrawing.localScale, toJoiner);
+        }
+    }
+
+    private void LateSyncAxesChild(Transform drawing, bool scaleZ, bool bigScale, ClientRpcParams toJoiner)
+    {
+        Transform axesTransform = FindAxesChild(drawing);
+        if (axesTransform != null)
+        {
+            LateSyncAxes(axesTransform, scaleZ, bigScale, toJoiner);
+        }
+    }
+
+    /// <summary>
+    /// Replays an axis set. Both axis prefabs are tagged "Axes", but only Network Graph Axis
+    /// carries a GraphAxisControl -- Network Spherical Axis carries SphericalAxisControl, and
+    /// reading axesXMin off it used to NRE and take the rest of the room's replay with it.
+    /// </summary>
+    private void LateSyncAxes(Transform axesTransform, bool scaleZ, bool bigScale, ClientRpcParams toJoiner)
+    {
+        NetworkObject axesObject = axesTransform.GetComponent<NetworkObject>();
+        if (axesObject == null)
+        {
+            return;
+        }
+
+        GraphAxisControl graphControl = axesTransform.GetComponent<GraphAxisControl>();
+        if (graphControl != null)
+        {
+            LateSyncAxesClientRpc(axesObject.NetworkObjectId, graphControl.axesXMin, graphControl.axesXMax, graphControl.axesYMin, graphControl.axesYMax, graphControl.axesZMin, graphControl.axesZMax, graphControl.xIncrement, graphControl.yIncrement, graphControl.zIncrement, scaleZ, bigScale, toJoiner);
+            return;
+        }
+
+        // SetAxes() takes no parameters, so there is nothing to replay but the object itself.
+        if (axesTransform.GetComponent<SphericalAxisControl>() != null)
+        {
+            LateSyncSphericalAxesClientRpc(axesObject.NetworkObjectId, toJoiner);
+        }
+    }
+
+    [ClientRpc]
+    private void LateSyncSphericalAxesClientRpc(ulong netId, ClientRpcParams rpcParams)
+    {
+        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(netId, out var networkAxes))
+        {
+            SphericalAxisControl axesDraw = networkAxes.GetComponent<SphericalAxisControl>();
+            if (axesDraw != null)
+            {
+                axesDraw.SetAxes();
+            }
+        }
+    }
+
+    [ClientRpc]
+    private void LateSyncTransformClientRpc(ulong netId, Vector3 position, Quaternion rotation, Vector3 scale, ClientRpcParams rpcParams)
+    {
+        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(netId, out var netObj))
+        {
+            netObj.transform.SetPositionAndRotation(position, rotation);
+            netObj.transform.localScale = scale;
         }
     }
 
@@ -585,7 +622,11 @@ public class NetworkLineDrawer : NetworkBehaviour
         {
             if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(netIds[i], out var networkLineObject))
             {
-                networkLineObject.GetComponent<NetLineControl>().SyncTransforms(positions[i], rotations[i], scales[i]);
+                NetLineControl control = networkLineObject.GetComponent<NetLineControl>();
+                if (control != null)
+                {
+                    control.SyncTransforms(positions[i], rotations[i], scales[i]);
+                }
             }
         }
     }
@@ -608,13 +649,28 @@ public class NetworkLineDrawer : NetworkBehaviour
     {
         if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(netId, out NetworkObject networkLineObject))
         {
-            Transform axes = FindAxesChild(networkLineObject.transform);
-            if (axes != null)
-            {
-                axes.GetComponent<NetworkObject>().Despawn(true);
-            }
-
+            DespawnAxesChild(networkLineObject.transform);
             networkLineObject.Despawn(true);
+        }
+    }
+
+    /// <summary>
+    /// Despawns a drawing's axis set, if it has one. Netcode does not despawn child NetworkObjects
+    /// along with their parent -- it reparents them to the scene root -- so skipping this strands
+    /// a loose set of axes on every client.
+    /// </summary>
+    private static void DespawnAxesChild(Transform drawing)
+    {
+        Transform axes = FindAxesChild(drawing);
+        if (axes == null)
+        {
+            return;
+        }
+
+        NetworkObject axesObject = axes.GetComponent<NetworkObject>();
+        if (axesObject != null && axesObject.IsSpawned)
+        {
+            axesObject.Despawn(true);
         }
     }
 
@@ -631,11 +687,15 @@ public class NetworkLineDrawer : NetworkBehaviour
             for (int i = 0; i < networkDrawings.transform.childCount; i++)
             {
                 NetworkObject line = networkDrawings.transform.GetChild(i).GetComponent<NetworkObject>();
-                Transform axes = FindAxesChild(line.transform);
-                if (axes != null)
+
+                // Skip rather than throw: one odd child used to abort the loop here and leave the
+                // board half cleared, which looks exactly like "Delete All is broken".
+                if (line == null || !line.IsSpawned)
                 {
-                    axes.GetComponent<NetworkObject>().Despawn(true);
+                    continue;
                 }
+
+                DespawnAxesChild(line.transform);
                 line.Despawn(true);
             }
         }
@@ -655,19 +715,33 @@ public class NetworkLineDrawer : NetworkBehaviour
     [ClientRpc]
     private void DeleteLocalDrawingsClientRpc()
     {
-        MenuControl menu = GameObject.Find("Menu Manager").GetComponent<MenuControl>();
-        menu.SceneManager.SetActive(true);
-        LineDrawer lineDraw = GameObject.Find("Scene Two Manager").GetComponent<LineDrawer>();
-        for (int i = 0; i < lineDraw.Drawings.childCount; i++)
+        GameObject menuManager = GameObject.Find("Menu Manager");
+        MenuControl menu = menuManager != null ? menuManager.GetComponent<MenuControl>() : null;
+        if (menu != null)
         {
-            Transform line = lineDraw.Drawings.GetChild(i).transform;
-            Destroy(line.gameObject);
+            menu.SceneManager.SetActive(true);
         }
-        if (menu.myPlayer.GetIsRoomOwner())
+
+        GameObject sceneManager = GameObject.Find("Scene Two Manager");
+        LineDrawer lineDraw = sceneManager != null ? sceneManager.GetComponent<LineDrawer>() : null;
+        if (lineDraw != null)
+        {
+            for (int i = 0; i < lineDraw.Drawings.childCount; i++)
+            {
+                Transform line = lineDraw.Drawings.GetChild(i).transform;
+                Destroy(line.gameObject);
+            }
+
+            // For the same reason the B button now prunes: the pairing queue is positional, so a
+            // destroyed object left in it shifts every later pairing by one, permanently.
+            lineDraw.ClearLineLists();
+        }
+
+        if (menu != null && menu.myPlayer != null && menu.myPlayer.GetIsRoomOwner())
         {
             menu.SceneManager.SetActive(false);
         }
-        
+
     }
 
     public void ClearLineLists()

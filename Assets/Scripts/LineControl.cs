@@ -14,10 +14,14 @@ public class LineControl : MonoBehaviour
     {
         if (materials.Length>0)
         {
-            this.GetComponent<Renderer>().material = materials[materialNumber];
+            // materialNumber defaults to 4, so a shorter array used to throw here.
+            this.GetComponent<Renderer>().material = materials[Mathf.Clamp(materialNumber, 0, materials.Length - 1)];
         }
-        leftGrabber = GameObject.Find("Left Grabber").GetComponent<GrabControl>();
-        rightGrabber = GameObject.Find("Right Grabber").GetComponent<GrabControl>();
+
+        GameObject left = GameObject.Find("Left Grabber");
+        GameObject right = GameObject.Find("Right Grabber");
+        leftGrabber = left != null ? left.GetComponent<GrabControl>() : null;
+        rightGrabber = right != null ? right.GetComponent<GrabControl>() : null;
     }
     public void ChangeMaterial(int matNum)
     {
@@ -27,11 +31,14 @@ public class LineControl : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (leftGrabber.lines.Contains(this.gameObject))
+        // Null-checked because this also runs on scene unload and on quit, where the grabbers may
+        // already be gone. Unguarded, the throw on the left grabber aborted the method and the
+        // right grabber was never cleaned up at all.
+        if (leftGrabber != null)
         {
             leftGrabber.LineDestroyed(this.gameObject);
         }
-        if(rightGrabber.lines.Contains(this.gameObject))
+        if (rightGrabber != null)
         {
             rightGrabber.LineDestroyed(this.gameObject);
         }
