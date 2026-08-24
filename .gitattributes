@@ -1,0 +1,43 @@
+# Auto-detect text files, normalize line endings to LF in the repo,
+# check out with native line endings locally.
+* text=auto eol=lf
+
+# C# diffs use git's built-in language-aware hunk headers.
+*.cs diff=csharp text eol=lf
+
+# Unity YAML assets - keep as text for readable diffs. The merge=/diff=
+# labels are inert unless a "unityyamlmerge" driver is registered locally
+# (Unity > Preferences > Version Control > Enable), which needs a Unity
+# Editor install and can't be wired up from a checked-in file alone - see
+# the README for this as an optional one-time setup step.
+*.unity text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.prefab text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.asset text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.meta text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.mat text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.anim text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.controller text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.shadergraph text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+*.shadersubgraph text eol=lf merge=unityyamlmerge diff=unityyamlmerge
+
+# Explicit binaries - never diff, never line-ending-normalize.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.psd binary
+*.tif binary
+*.tiff binary
+*.exr binary
+*.hdr binary
+*.gif binary
+*.ico binary
+*.fbx binary
+*.obj binary
+*.wav binary
+*.mp3 binary
+*.dll binary
+*.pdb binary
+*.ttf binary
+*.otf binary
+*.pdf binary
