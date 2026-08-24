@@ -78,3 +78,8 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Claude Code local session/config state - currently only excluded on this
+# machine via .git/info/exclude and a global gitconfig, neither of which
+# travels with the repo.
+.claude/
