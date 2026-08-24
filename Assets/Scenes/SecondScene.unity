@@ -2396,7 +2396,8 @@ MonoBehaviour:
   myNetworkDrawings: {fileID: 0}
   minPointDistance: 0.01
   colorNumber: 4
-  myCam: {fileID: 1056799358}
+  rig: {fileID: 1056799358}
+  head: {fileID: 0}
   graph: {fileID: 410718278522338619, guid: 66e2325a741bef34aa4c62ddca790927, type: 3}
   graphAxes: {fileID: 6668950864626628923, guid: f0e880ba3923a06468c23f928c2573f2,
     type: 3}
@@ -2415,6 +2416,8 @@ MonoBehaviour:
   MaxVectorScale: 20
   VectorScaleSpeed: 1
   lineWidth: 0.01
+  SpawnDistance: 1
+  SpawnHeightAboveFloor: 1
 --- !u!4 &1511086728
 Transform:
   m_ObjectHideFlags: 0

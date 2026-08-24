@@ -2,8 +2,6 @@
 
 A multiplayer **mixed-reality** math classroom for Meta Quest. Students and a teacher share a room where they draw 3D shapes in the air with their controllers and plot 3D function surfaces together, with live voice chat — and the drawings hang in the users' **real** room, composited into their actual surroundings via Quest passthrough.
 
-> 📸 *Screenshot/GIF placeholder — drop in a passthrough shot of a plotted surface and a colocated session here.*
-
 ## Overview
 
 A room owner (the teacher) hosts a session and students join with a room code. Everyone sees the same 3D drawings and function graphs floating in space, hears each other over voice chat, and can grab, move, and resize what's been drawn. When two people are physically in the same room, the app can align their headsets to a shared real-world anchor so they see the exact same curve hanging in the exact same spot on the wall, and see each other's hands where their real hands actually are.
@@ -78,7 +76,3 @@ This project was built with heavy AI-pair-programming assistance (Claude Code), 
 ## License
 
 MIT — see [`LICENSE`](./LICENSE). `Assets/Oculus/` and `Assets/TextMesh Pro/` are vendored third-party assets distributed under their own respective terms, not this repository's license grant.
-
-## Contact
-
-[github.com/eastridges](https://github.com/eastridges)
