@@ -35,9 +35,9 @@ public class GraphEnvironment : MonoBehaviour
              "reflected, and at _Smoothness 0.8 the surface samples a low mip anyway.")]
     public int cubemapSize = 64;
 
-    public Color skyColor     = new Color(0.80f, 0.86f, 1.00f);
-    public Color horizonColor = new Color(0.50f, 0.53f, 0.58f);
-    public Color groundColor  = new Color(0.10f, 0.10f, 0.11f);
+    public Color skyColor     = Color.black;
+    public Color horizonColor = Color.black;
+    public Color groundColor  = Color.black;
 
     [Tooltip("A bright soft blob in the environment, so a highlight travels across the surface " +
              "as the student walks. Aimed to agree with SecondScene's directional light, whose " +
@@ -45,6 +45,12 @@ public class GraphEnvironment : MonoBehaviour
     public Color keyColor = Color.white;
     [Range(0f, 1f)] public float keyStrength = 0.9f;
     public float reflectionIntensity = 1f;
+
+    [Header("Directional light boost")]
+    [Tooltip("Overrides the scene's directional light intensity. Raised to compensate for " +
+             "the black cubemap background — without the old grey environment reflection, " +
+             "the surface needs more direct light to stay visible at distance.")]
+    public float directionalIntensity = 1.5f;
 
     [Header("Head light (§3.5)")]
     [Tooltip("Point, not directional: a second directional light competes for URP's main-light " +
@@ -64,6 +70,7 @@ public class GraphEnvironment : MonoBehaviour
 
     Cubemap environment;
     Light headLight;
+    Light directionalLight;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -89,6 +96,7 @@ public class GraphEnvironment : MonoBehaviour
     {
         // RenderSettings are per-scene and the old head light went down with the old camera.
         headLight = null;
+        directionalLight = null;
         ApplyRenderSettings();
     }
 
@@ -98,21 +106,28 @@ public class GraphEnvironment : MonoBehaviour
         // the lookup, so retrying until it lands costs nothing. A destroyed light compares equal
         // to null too, so this also covers a scene going away underneath us.
         if (headLight == null)
-        {
             TryAttachHeadLight();
-            return;
-        }
 
-        // Four comparisons a frame, so the fields above can be dragged in Play mode. They have to
+        if (directionalLight == null)
+            TryFindDirectionalLight();
+
+        // Comparisons each frame so the fields above can be dragged in Play mode. They have to
         // be: URP's point-light falloff is inverse-square, so the effective brightness at half a
         // metre is four times what it is at the metre a graph spawns at, and the only way to judge
         // that is to look at it.
-        if (!Mathf.Approximately(headLight.intensity, headLightIntensity)) headLight.intensity = headLightIntensity;
-        if (!Mathf.Approximately(headLight.range, headLightRange)) headLight.range = headLightRange;
-        if (headLight.color != headLightColor) headLight.color = headLightColor;
+        if (headLight != null)
+        {
+            if (!Mathf.Approximately(headLight.intensity, headLightIntensity)) headLight.intensity = headLightIntensity;
+            if (!Mathf.Approximately(headLight.range, headLightRange)) headLight.range = headLightRange;
+            if (headLight.color != headLightColor) headLight.color = headLightColor;
 
-        Vector3 local = new Vector3(0f, headLightHeight, 0f);
-        if (headLight.transform.localPosition != local) headLight.transform.localPosition = local;
+            Vector3 local = new Vector3(0f, headLightHeight, 0f);
+            if (headLight.transform.localPosition != local) headLight.transform.localPosition = local;
+        }
+
+        if (directionalLight != null &&
+            !Mathf.Approximately(directionalLight.intensity, directionalIntensity))
+            directionalLight.intensity = directionalIntensity;
 
         // The reflection fields are read once, by BuildEnvironmentCubemap behind a null check, so
         // unlike the four above them dragging them in Play mode does nothing on its own. These two
@@ -173,6 +188,19 @@ public class GraphEnvironment : MonoBehaviour
         light.cullingMask = ~0;
 
         headLight = light;
+    }
+
+    void TryFindDirectionalLight()
+    {
+        foreach (var light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+        {
+            if (light.type == LightType.Directional)
+            {
+                directionalLight = light;
+                directionalLight.intensity = directionalIntensity;
+                return;
+            }
+        }
     }
 
     /// <summary>
